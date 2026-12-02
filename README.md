@@ -5,14 +5,14 @@ This repository is the deliberately minimal public-facing surface of Hands-Off E
 ## Scope
 
 - Public documentation and contribution guidance.
-- A low-permission GitHub Actions workflow for basic repository hygiene.
+- Low-permission GitHub Actions workflows for repository hygiene and secret scanning.
 - No production runtime, personal data, financial state, credentials, API tokens, private keys, or execution authority.
 
 The operational engine and its private configuration are maintained separately in private repositories and controlled environments. This repository is not a deployable engine and must never be used to authorize financial or other sensitive actions.
 
 ## Development
 
-Changes are checked by the **Public repository hygiene** workflow. Keep contributions limited to material intended for unrestricted public release.
+Changes are checked by the **Public repository hygiene** workflow. A separate **Public secret scan** checks all reachable Git history on pushes and pull requests and runs weekly. Keep contributions limited to material intended for unrestricted public release.
 
 ## Security
 
