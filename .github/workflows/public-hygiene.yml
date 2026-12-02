@@ -1,0 +1,36 @@
+name: Public repository hygiene
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-hygiene-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    name: Check public boundary
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Reject sensitive file paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-files | grep -Ei '(^|/)(\.env($|\.)|.*(secret|credential|wallet|financial|identity|private[-_]?key).*)'; then
+            echo "::error::Sensitive-looking path found in the public repository."
+            exit 1
+          fi
+          test -f README.md
+          test -f SECURITY.md
+          echo "Public boundary filename check passed."
