@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/yaya1738/hands-off-engine/blob/main/schemas/observation.schema.json",
+  "title": "Hands-Off Engine Operational Observation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "observation_id",
+    "system",
+    "metric",
+    "status",
+    "source",
+    "observed_at",
+    "recorded_at",
+    "confidence"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "observation_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "system": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "metric": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "value": {
+      "anyOf": [
+        { "type": "string", "maxLength": 4096 },
+        { "type": "number" },
+        { "type": "integer" },
+        { "type": "boolean" },
+        { "type": "object", "maxProperties": 64 },
+        { "type": "array", "maxItems": 128 },
+        { "type": "null" }
+      ]
+    },
+    "status": {
+      "enum": ["observed", "unknown", "unavailable", "stale", "error", "conflict"]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "enum": ["api", "workflow", "runtime", "human", "derived"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "reference": { "type": "string", "maxLength": 2048 },
+        "collector_version": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "observed_at": { "type": ["string", "null"], "format": "date-time" },
+    "recorded_at": { "type": "string", "format": "date-time" },
+    "verified_at": { "type": ["string", "null"], "format": "date-time" },
+    "expires_at": { "type": ["string", "null"], "format": "date-time" },
+    "confidence": { "enum": ["high", "medium", "low", "unverified"] },
+    "reason": { "type": "string", "maxLength": 2048 },
+    "blocking_issue": { "type": "string", "maxLength": 2048 },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string", "maxLength": 64 },
+      "maxItems": 32,
+      "uniqueItems": true
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "observed" } }, "required": ["status"] },
+      "then": { "required": ["value", "verified_at"] }
+    },
+    {
+      "if": { "properties": { "status": { "enum": ["unknown", "unavailable", "error"] } }, "required": ["status"] },
+      "then": { "required": ["reason"] }
+    }
+  ]
+}
