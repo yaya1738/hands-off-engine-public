@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Validate a privacy-minimized DASS measurement summary.
+
+The contract intentionally permits aggregate counts and gate outcomes only.
+It rejects raw paths, source snippets, identifiers, credentials, and unknown
+fields so private repository details cannot accidentally enter public evidence.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+TOP_LEVEL = {
+    "schema_version", "evidence_type", "observed_at", "measurement_status",
+    "coverage_percent", "counts", "gates", "execution_authorized",
+    "observation_only",
+}
+COUNT_FIELDS = {
+    "tracked_files", "runtime_files", "support_files", "quarantined_files",
+    "unclassified_operational_files", "missing_required_paths",
+    "quarantined_imports", "python_parse_errors",
+}
+GATE_FIELDS = {
+    "non_empty_runtime_surface", "no_unclassified_operational_files",
+    "no_quarantined_imports", "no_python_parse_errors",
+    "all_required_paths_present", "target_coverage_met",
+}
+
+
+def validate_summary(value: Any) -> list[str]:
+    errors: list[str] = []
+    if not isinstance(value, dict):
+        return ["summary must be a JSON object"]
+    unknown = sorted(set(value) - TOP_LEVEL)
+    missing = sorted(TOP_LEVEL - set(value))
+    if unknown:
+        errors.append("unknown top-level fields: " + ", ".join(unknown))
+    if missing:
+        errors.append("missing top-level fields: " + ", ".join(missing))
+    if errors:
+        return errors
+
+    if value["schema_version"] != 1 or isinstance(value["schema_version"], bool):
+        errors.append("schema_version must be integer 1")
+    if value["evidence_type"] != "dass_measurement_summary":
+        errors.append("unsupported evidence_type")
+    if value["measurement_status"] not in {"pass", "fail"}:
+        errors.append("measurement_status must be pass or fail")
+    if value["execution_authorized"] is not False:
+        errors.append("execution_authorized must be false")
+    if value["observation_only"] is not True:
+        errors.append("observation_only must be true")
+
+    try:
+        stamp = datetime.fromisoformat(str(value["observed_at"]).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError("timezone required")
+    except (TypeError, ValueError):
+        errors.append("observed_at must be an ISO-8601 timestamp with timezone")
+
+    coverage = value["coverage_percent"]
+    if (not isinstance(coverage, (int, float)) or isinstance(coverage, bool)
+            or not 0 <= coverage <= 100):
+        errors.append("coverage_percent must be between 0 and 100")
+
+    counts = value["counts"]
+    if not isinstance(counts, dict):
+        errors.append("counts must be an object")
+    else:
+        if set(counts) != COUNT_FIELDS:
+            errors.append("counts must contain exactly the approved aggregate fields")
+        for key, count in counts.items():
+            if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                errors.append(f"counts.{key} must be a non-negative integer")
+
+    gates = value["gates"]
+    if not isinstance(gates, dict):
+        errors.append("gates must be an object")
+    else:
+        if set(gates) != GATE_FIELDS:
+            errors.append("gates must contain exactly the approved gate fields")
+        for key, passed in gates.items():
+            if not isinstance(passed, bool):
+                errors.append(f"gates.{key} must be boolean")
+
+    if isinstance(counts, dict) and set(counts) == COUNT_FIELDS:
+        expected = {
+            "non_empty_runtime_surface": counts["runtime_files"] > 0,
+            "no_unclassified_operational_files": counts["unclassified_operational_files"] == 0,
+            "no_quarantined_imports": counts["quarantined_imports"] == 0,
+            "no_python_parse_errors": counts["python_parse_errors"] == 0,
+            "all_required_paths_present": counts["missing_required_paths"] == 0,
+        }
+        if isinstance(gates, dict):
+            for key, actual in expected.items():
+                if gates.get(key) is not actual:
+                    errors.append(f"gates.{key} contradicts aggregate counts")
+    if isinstance(value["measurement_status"], str) and isinstance(gates, dict):
+        all_gates = set(gates) == GATE_FIELDS and all(gates.values())
+        if value["measurement_status"] == "pass" and not all_gates:
+            errors.append("passing status requires every gate to pass")
+        if value["measurement_status"] == "pass" and coverage != 100:
+            errors.append("passing status requires 100 percent coverage")
+    return errors
+
+
+def main() -> int:
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("summary", type=Path)
+    args = parser.parse_args()
+    try:
+        value = json.loads(args.summary.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        print(json.dumps({"valid": False, "errors": [type(exc).__name__]}))
+        return 1
+    errors = validate_summary(value)
+    print(json.dumps({"valid": not errors, "errors": errors}, sort_keys=True))
+    return 0 if not errors else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
