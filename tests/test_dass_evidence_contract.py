@@ -63,6 +63,16 @@ class EvidenceContractTests(unittest.TestCase):
         value["execution_authorized"] = True
         self.assertTrue(any("must be false" in e for e in validate_summary(value)))
 
+    def test_malformed_status_type_is_rejected_without_crashing(self):
+        value = passing_summary()
+        value["measurement_status"] = []
+        self.assertTrue(any("measurement_status" in e for e in validate_summary(value)))
+
+    def test_schema_version_must_be_integer(self):
+        value = passing_summary()
+        value["schema_version"] = 1.0
+        self.assertTrue(any("schema_version" in e for e in validate_summary(value)))
+
     def test_timestamp_requires_timezone(self):
         value = passing_summary()
         value["observed_at"] = "2026-12-14T18:00:00"
