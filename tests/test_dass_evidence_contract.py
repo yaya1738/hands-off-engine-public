@@ -1,0 +1,78 @@
+import copy
+import unittest
+
+from tools.dass_evidence_contract import validate_summary
+
+
+def passing_summary():
+    return {
+        "schema_version": 1,
+        "evidence_type": "dass_measurement_summary",
+        "observed_at": "2026-12-14T18:00:00+00:00",
+        "measurement_status": "pass",
+        "coverage_percent": 100.0,
+        "counts": {
+            "tracked_files": 20,
+            "runtime_files": 5,
+            "support_files": 10,
+            "quarantined_files": 5,
+            "unclassified_operational_files": 0,
+            "missing_required_paths": 0,
+            "quarantined_imports": 0,
+            "python_parse_errors": 0,
+        },
+        "gates": {
+            "non_empty_runtime_surface": True,
+            "no_unclassified_operational_files": True,
+            "no_quarantined_imports": True,
+            "no_python_parse_errors": True,
+            "all_required_paths_present": True,
+            "target_coverage_met": True,
+        },
+        "execution_authorized": False,
+        "observation_only": True,
+    }
+
+
+class EvidenceContractTests(unittest.TestCase):
+    def test_valid_minimized_summary_passes(self):
+        self.assertEqual(validate_summary(passing_summary()), [])
+
+    def test_raw_paths_are_rejected_as_unknown_fields(self):
+        value = passing_summary()
+        value["unclassified_paths"] = ["private/internal/path.py"]
+        self.assertTrue(any("unknown top-level fields" in e for e in validate_summary(value)))
+
+    def test_nested_identifiers_are_rejected(self):
+        value = passing_summary()
+        value["counts"]["source_revision"] = "private-sha"
+        self.assertTrue(any("exactly the approved aggregate fields" in e for e in validate_summary(value)))
+
+    def test_inconsistent_counts_and_gates_fail(self):
+        value = passing_summary()
+        value["counts"]["quarantined_imports"] = 1
+        self.assertTrue(any("contradicts aggregate counts" in e for e in validate_summary(value)))
+
+    def test_passing_status_cannot_have_failed_gate(self):
+        value = passing_summary()
+        value["gates"]["target_coverage_met"] = False
+        self.assertTrue(any("every gate" in e for e in validate_summary(value)))
+
+    def test_authority_fields_are_fail_closed(self):
+        value = passing_summary()
+        value["execution_authorized"] = True
+        self.assertTrue(any("must be false" in e for e in validate_summary(value)))
+
+    def test_timestamp_requires_timezone(self):
+        value = passing_summary()
+        value["observed_at"] = "2026-12-14T18:00:00"
+        self.assertTrue(any("timezone" in e for e in validate_summary(value)))
+
+    def test_unknown_nested_count_is_rejected(self):
+        value = passing_summary()
+        value["counts"]["email"] = 1
+        self.assertTrue(any("exactly the approved aggregate fields" in e for e in validate_summary(value)))
+
+
+if __name__ == "__main__":
+    unittest.main()
