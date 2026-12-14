@@ -140,7 +140,7 @@ def measure(root: Path, scope: dict, paths: Iterable[str]) -> dict:
 
 def tracked_paths(root: Path) -> list[str]:
     raw = subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
-    return sorted(item.decode("utf-8") for item in raw.split(b"\\0") if item)
+    return sorted(item.decode("utf-8") for item in raw.split(b"\0") if item)
 
 
 def main() -> int:
