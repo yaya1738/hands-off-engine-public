@@ -29,7 +29,7 @@ class ScopeAuditTests(unittest.TestCase):
     def test_unclassified_operational_path_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "service.py").write_text("pass\\n", encoding="utf-8")
+            (root / "service.py").write_text("pass\n", encoding="utf-8")
             result = measure(root, sample_scope(), ["service.py", "unknown/job.yml"])
             self.assertEqual(result["operational_unclassified_paths"], ["unknown/job.yml"])
             self.assertEqual(result["coverage_percent"], 50.0)
@@ -39,7 +39,7 @@ class ScopeAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "service.py").write_text(
-                "from legacy.worker import run\\n", encoding="utf-8"
+                "from legacy.worker import run\n", encoding="utf-8"
             )
             result = measure(root, sample_scope(), ["service.py"])
             self.assertEqual(result["quarantined_imports"], ["service.py: legacy.worker"])
@@ -48,7 +48,7 @@ class ScopeAuditTests(unittest.TestCase):
     def test_missing_required_path_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "service.py").write_text("pass\\n", encoding="utf-8")
+            (root / "service.py").write_text("pass\n", encoding="utf-8")
             scope = sample_scope(required_paths=["service.py", "service.yml"])
             result = measure(root, scope, ["service.py"])
             self.assertEqual(result["missing_required_paths"], ["service.yml"])
@@ -57,9 +57,9 @@ class ScopeAuditTests(unittest.TestCase):
     def test_clean_complete_surface_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "service.py").write_text("def run():\\n    return True\\n", encoding="utf-8")
+            (root / "service.py").write_text("def run():\n    return True\n", encoding="utf-8")
             (root / "legacy").mkdir()
-            (root / "legacy" / "old.py").write_text("pass\\n", encoding="utf-8")
+            (root / "legacy" / "old.py").write_text("pass\n", encoding="utf-8")
             result = measure(
                 root, sample_scope(),
                 ["service.py", "legacy/old.py", "tests/test_service.py", "README.md"],
@@ -70,7 +70,7 @@ class ScopeAuditTests(unittest.TestCase):
     def test_python_syntax_error_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "service.py").write_text("def broken(:\\n", encoding="utf-8")
+            (root / "service.py").write_text("def broken(:\n", encoding="utf-8")
             result = measure(root, sample_scope(), ["service.py"])
             self.assertEqual(len(result["parse_errors"]), 1)
             self.assertEqual(result["status"], "fail")
