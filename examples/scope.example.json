@@ -1,0 +1,16 @@
+{
+  "active_roots": [
+    "src/"
+  ],
+  "support_roots": [
+    "tests/",
+    "docs/"
+  ],
+  "quarantined_roots": [
+    "legacy/"
+  ],
+  "required_paths": [
+    "src/service.py"
+  ],
+  "target_percent": 100
+}
