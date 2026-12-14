@@ -40,3 +40,29 @@ target is not met. The report is JSON and is suitable for CI consumption.
 The example manifest is illustrative only. A passing report is a static
 classification/import check; it is not proof of runtime liveness, authorization,
 security, or production readiness.
+
+
+## Privacy-minimized DASS evidence
+
+`tools/dass_evidence_contract.py` validates a deliberately narrow JSON summary
+for DASS static-measurement evidence. The contract accepts only:
+- aggregate file counts;
+- aggregate gate outcomes;
+- coverage percentage;
+- an observation timestamp;
+- pass/fail status;
+- explicit `execution_authorized: false` and `observation_only: true`.
+
+Unknown fields are rejected. In particular, raw paths, module names, source
+identifiers, state snapshots, credentials, and executor details are not part of
+the contract. The tests use synthetic data only.
+
+Validate a summary with:
+
+```sh
+python tools/dass_evidence_contract.py path/to/summary.json
+```
+
+A valid summary proves only that the document conforms to this privacy and
+measurement-summary contract. It does not prove live runtime operation, a
+fresh attestation, or DASS achievement.
