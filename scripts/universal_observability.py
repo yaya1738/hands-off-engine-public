@@ -22,6 +22,10 @@ TOP_LEVEL = {
     "source", "observed_at", "recorded_at", "verified_at", "expires_at",
     "confidence", "reason", "blocking_issue", "tags",
 }
+REQUIRED_FIELDS = {
+    "schema_version", "observation_id", "system", "metric", "status",
+    "source", "observed_at", "recorded_at", "confidence",
+}
 SECRET_KEYS = {
     "token", "access_token", "refresh_token", "password", "passwd", "secret",
     "private_key", "api_key", "authorization", "cookie", "credential",
@@ -60,7 +64,7 @@ def validate_observation(item: Any) -> dict[str, Any]:
     """Validate and return a JSON-safe copy of one schema-v1 observation."""
     if not isinstance(item, dict):
         raise ValueError("observation must be an object")
-    missing = TOP_LEVEL - item.keys()
+    missing = REQUIRED_FIELDS - item.keys()
     extra = item.keys() - TOP_LEVEL
     if missing:
         raise ValueError("missing required fields: " + ", ".join(sorted(missing)))
@@ -92,8 +96,8 @@ def validate_observation(item: Any) -> dict[str, Any]:
             raise ValueError(f"source.{key} is invalid")
     _parse_time(item["observed_at"], "observed_at", nullable=True)
     _parse_time(item["recorded_at"], "recorded_at")
-    verified = _parse_time(item["verified_at"], "verified_at", nullable=True)
-    expires = _parse_time(item["expires_at"], "expires_at", nullable=True)
+    verified = _parse_time(item.get("verified_at"), "verified_at", nullable=True)
+    expires = _parse_time(item.get("expires_at"), "expires_at", nullable=True)
     if item["status"] == "observed":
         if "value" not in item or verified is None:
             raise ValueError("observed status requires value and verified_at")
