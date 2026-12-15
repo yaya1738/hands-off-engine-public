@@ -39,6 +39,7 @@ class OfflineVerifierTests(unittest.TestCase):
             "export_key_id": "export-test-v1",
             "anchor_key_id": "witness-test-v1",
             "runtime_id": self.runtime,
+            "source_revision": self.revision,
             "keys": {
                 "export": public_b64(self.export_key),
                 "anchor": public_b64(self.anchor_key),
@@ -216,6 +217,12 @@ class OfflineVerifierTests(unittest.TestCase):
         trust = copy.deepcopy(self.trust)
         trust["runtime_id"] = "c" * 32
         with self.assertRaisesRegex(VerificationError, "runtime_id_not_pinned"):
+            verify(self.bundle, trust)
+
+    def test_source_revision_must_be_pinned_by_external_trust(self):
+        trust = copy.deepcopy(self.trust)
+        trust["source_revision"] = "d" * 40
+        with self.assertRaisesRegex(VerificationError, "source_revision_not_pinned"):
             verify(self.bundle, trust)
 
     def test_receipt_run_binding_is_enforced(self):
