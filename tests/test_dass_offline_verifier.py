@@ -212,6 +212,48 @@ class OfflineVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "first_sequence_invalid"):
             verify(bundle, self.trust)
 
+    def test_boolean_payload_sequence_is_rejected_even_when_signed(self):
+        bundle = copy.deepcopy(self.bundle)
+        row = bundle["rows"][0]
+        row["payload"]["sequence"] = True
+        digest = hashlib.sha256(canonical_json(row["payload"])).hexdigest()
+        row["sample_sha256"] = digest
+        row["producer_signature"] = signed(
+            self.producer_key, PRODUCER_DOMAIN, row["payload"]
+        )
+        row["receipt"]["sample_sha256"] = digest
+        row["witness_signature"] = signed(
+            self.receipt_key, RECEIPT_DOMAIN, row["receipt"]
+        )
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "row_1_payload_sequence_invalid"
+        ):
+            verify(bundle, self.trust)
+
+    def test_boolean_receipt_sequence_is_rejected_even_when_signed(self):
+        bundle = copy.deepcopy(self.bundle)
+        row = bundle["rows"][0]
+        row["receipt"]["sequence"] = True
+        row["witness_signature"] = signed(
+            self.receipt_key, RECEIPT_DOMAIN, row["receipt"]
+        )
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "row_1_receipt_sequence_invalid"
+        ):
+            verify(bundle, self.trust)
+
     def test_unaccepted_witness_receipt_is_rejected(self):
         bundle = copy.deepcopy(self.bundle)
         row = bundle["rows"][0]
