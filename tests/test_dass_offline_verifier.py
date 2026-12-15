@@ -177,6 +177,18 @@ class OfflineVerifierTests(unittest.TestCase):
         with self.assertRaises(VerificationError):
             verify(self.bundle, trust)
 
+    def test_trust_rejects_reused_signing_key_material(self):
+        trust = copy.deepcopy(self.trust)
+        trust["keys"]["receipt"] = trust["keys"]["producer"]
+        with self.assertRaisesRegex(VerificationError, "trust_public_key_reuse"):
+            verify(self.bundle, trust)
+
+    def test_trust_rejects_reused_signing_key_ids(self):
+        trust = copy.deepcopy(self.trust)
+        trust["receipt_key_id"] = trust["anchor_key_id"]
+        with self.assertRaisesRegex(VerificationError, "trust_key_id_reuse"):
+            verify(self.bundle, trust)
+
     def test_duplicate_json_keys_are_rejected(self):
         with self.assertRaises(VerificationError):
             parse_json_bytes(b'{"x":1,"x":2}', 100)
