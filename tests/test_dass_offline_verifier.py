@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tools.dass_offline_verifier import (
     ANCHOR_DOMAIN, EXPORT_DOMAIN, PRODUCER_DOMAIN, RECEIPT_DOMAIN,
-    canonical_json, parse_json_bytes, verify, VerificationError,
+    canonical_json, parse_json_bytes, parse_timestamp, verify, VerificationError,
 )
 
 def b64(value):
@@ -245,6 +245,34 @@ class OfflineVerifierTests(unittest.TestCase):
         bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
         with self.assertRaisesRegex(VerificationError, "receipt_run_id_mismatch"):
             verify(bundle, self.trust)
+
+
+    def test_timestamp_requires_canonical_utc_seconds(self):
+        for value in (
+            "2026-12-15 05:10:14Z",
+            "2026-12-15T05:10:14.000Z",
+            "2026-12-15T05:10:14+00:00",
+            "2026-12-15T05:10:14+01:00",
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(VerificationError):
+                    parse_timestamp(value, "test")
+
+    def test_calendar_invalid_timestamp_is_rejected(self):
+        with self.assertRaises(VerificationError):
+            parse_timestamp("2026-02-30T05:10:14Z", "test")
+
+    def test_malformed_runtime_pin_is_rejected(self):
+        trust = copy.deepcopy(self.trust)
+        trust["runtime_id"] = "not-a-32-character-hex-runtime"
+        with self.assertRaisesRegex(VerificationError, "runtime_id_pin_invalid"):
+            verify(self.bundle, trust)
+
+    def test_malformed_source_revision_pin_is_rejected(self):
+        trust = copy.deepcopy(self.trust)
+        trust["source_revision"] = "not-a-git-sha"
+        with self.assertRaisesRegex(VerificationError, "source_revision_pin_invalid"):
+            verify(self.bundle, trust)
 
 if __name__ == "__main__":
     unittest.main()
