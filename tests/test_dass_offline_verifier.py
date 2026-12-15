@@ -1,11 +1,13 @@
 import base64
 import copy
+import hashlib
 import json
 import unittest
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from tools.dass_offline_verifier import (
     ANCHOR_DOMAIN, EXPORT_DOMAIN, PRODUCER_DOMAIN, RECEIPT_DOMAIN,
@@ -319,5 +321,20 @@ class OfflineVerifierTests(unittest.TestCase):
         trust["policy"]["minimum_elapsed_seconds"] = "600"
         with self.assertRaisesRegex(VerificationError, "policy_minimum_elapsed_seconds_invalid"):
             verify(self.bundle, trust)
+
+    def test_shared_golden_vector_matches_python_canonicalization_hash_and_signature(self):
+        vector_path = Path(__file__).with_name("dass_golden_vectors.json")
+        vector = json.loads(vector_path.read_text(encoding="utf-8"))
+        canonical = canonical_json(vector["value"])
+        self.assertEqual(canonical.decode("utf-8"), vector["canonical_utf8"])
+        self.assertEqual(hashlib.sha256(canonical).hexdigest(), vector["sha256"])
+        public_key = Ed25519PublicKey.from_public_bytes(
+            base64.b64decode(vector["public_key_base64"], validate=True)
+        )
+        public_key.verify(
+            base64.b64decode(vector["signature_base64"], validate=True),
+            base64.b64decode(vector["domain_base64"], validate=True) + canonical,
+        )
+
 if __name__ == "__main__":
     unittest.main()
