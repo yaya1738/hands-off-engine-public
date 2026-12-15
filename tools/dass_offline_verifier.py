@@ -207,7 +207,10 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     export_key = keys.get("export")
     anchor_key = keys.get("anchor")
     producer_key = keys.get("producer")
-    require(all(isinstance(v, str) for v in (export_key, anchor_key, producer_key)), "trust_keys_missing")
+    receipt_key = keys.get("receipt")
+    require(all(isinstance(v, str) for v in (export_key, anchor_key, producer_key, receipt_key)), "trust_keys_missing")
+    receipt_key_id = trust.get("receipt_key_id")
+    require(isinstance(receipt_key_id, str) and receipt_key_id, "receipt_key_id_missing")
 
     verify_signature(
         export_key, signature, EXPORT_DOMAIN + canonical_json(metadata), "export"
@@ -282,8 +285,9 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         require(receipt.get("sample_sha256") == sample_digest, f"row_{index}_receipt_digest_mismatch")
         require(receipt.get("sample_id") == payload.get("sample_id"), f"row_{index}_receipt_sample_mismatch")
         require(receipt.get("sequence") == index, f"row_{index}_receipt_sequence_mismatch")
+        require(receipt.get("witness_key_id") == receipt_key_id, f"row_{index}_receipt_key_id_mismatch")
         verify_signature(
-            anchor_key, row.get("witness_signature"),
+            receipt_key, row.get("witness_signature"),
             RECEIPT_DOMAIN + canonical_json(receipt), f"receipt_row_{index}"
         )
         witnessed_at = parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness")
