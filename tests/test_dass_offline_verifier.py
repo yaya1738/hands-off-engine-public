@@ -423,6 +423,27 @@ class OfflineVerifierTests(unittest.TestCase):
                     verify(self.bundle, trust)
 
 
+    def test_cli_extreme_policy_emits_structured_failure_without_traceback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle_path = Path(directory) / "bundle.json"
+            trust_path = Path(directory) / "trust.json"
+            bundle_path.write_bytes(canonical_json(self.bundle))
+            bad_trust = copy.deepcopy(self.trust)
+            bad_trust["policy"]["interval_seconds"] = 1_000_000_000_000
+            trust_path.write_bytes(canonical_json(bad_trust))
+            output = io.StringIO()
+            argv = ["dass_offline_verifier", "--bundle", str(bundle_path),
+                    "--trust", str(trust_path)]
+            with patch.object(sys, "argv", argv), redirect_stdout(output):
+                exit_code = verifier_main()
+            report_text = output.getvalue()
+            report = json.loads(report_text)
+            self.assertEqual(exit_code, 1)
+            self.assertEqual(report["status"], "FAIL")
+            self.assertEqual(report["error"], "policy_interval_seconds_out_of_bounds")
+            self.assertNotIn("Traceback", report_text)
+            self.assertFalse(report["authorizes_execution"])
+
     def test_cli_failure_emits_provenance_and_staged_checks(self):
         with tempfile.TemporaryDirectory() as directory:
             bundle_path = Path(directory) / "bundle.json"
