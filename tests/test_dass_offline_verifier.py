@@ -191,6 +191,27 @@ class OfflineVerifierTests(unittest.TestCase):
         with self.assertRaises(VerificationError):
             verify(bundle, self.trust)
 
+    def test_boolean_row_sequence_is_rejected_even_when_signed(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["rows"][0]["sequence"] = True
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(VerificationError, "row_1_sequence_invalid"):
+            verify(bundle, self.trust)
+
+    def test_boolean_metadata_sequence_is_rejected_even_when_signed(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["first_sequence"] = True
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(VerificationError, "first_sequence_invalid"):
+            verify(bundle, self.trust)
+
     def test_unaccepted_witness_receipt_is_rejected(self):
         bundle = copy.deepcopy(self.bundle)
         row = bundle["rows"][0]
