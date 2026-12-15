@@ -71,21 +71,58 @@ def _is_quarantined_import(module: str, roots: Iterable[str]) -> bool:
     return False
 
 
+def _inside_root(root: Path, candidate: Path) -> Path:
+    """Resolve a candidate and reject symlinks that escape the audited tree."""
+    resolved = candidate.resolve(strict=True)
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("resolved path escapes audited root") from exc
+    return resolved
+
+
 def _imports(root: Path, relative_path: str) -> tuple[list[str], str | None]:
     try:
-        tree = ast.parse((root / relative_path).read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, SyntaxError) as exc:
+        source_path = _inside_root(root, root / relative_path)
+        tree = ast.parse(source_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, SyntaxError, ValueError, RuntimeError) as exc:
         return [], f"{relative_path}: {type(exc).__name__}: {exc}"
+
     found: list[str] = []
+    source = Path(relative_path)
+    package_parts = list(source.parent.parts)
+    if source.name == "__init__.py":
+        package_parts = list(source.parent.parts)
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             found.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            found.append(node.module)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                keep = len(package_parts) - (node.level - 1)
+                if keep < 0:
+                    return found, (
+                        f"{relative_path}: ValueError: relative import exceeds package root"
+                    )
+                base_parts = package_parts[:keep]
+            else:
+                base_parts = []
+
+            if node.module:
+                module_parts = base_parts + node.module.split(".")
+                module_name = ".".join(module_parts)
+                if module_name:
+                    found.append(module_name)
+            else:
+                module_parts = base_parts
+
             for alias in node.names:
-                candidate = node.module + "." + alias.name
-                module_file = root / (candidate.replace(".", "/") + ".py")
-                package_file = root / candidate.replace(".", "/") / "__init__.py"
+                if alias.name == "*":
+                    continue
+                candidate_parts = module_parts + [alias.name]
+                candidate = ".".join(candidate_parts)
+                module_file = root.joinpath(*candidate_parts).with_suffix(".py")
+                package_file = root.joinpath(*candidate_parts, "__init__.py")
                 if module_file.is_file() or package_file.is_file():
                     found.append(candidate)
     return found, None
