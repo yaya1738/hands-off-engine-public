@@ -294,5 +294,5 @@ class OfflineVerifierTests(unittest.TestCase):
         bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
         with self.assertRaisesRegex(VerificationError, "receipt_key_id_mismatch"):
             verify(bundle, self.trust)
-\nif __name__ == "__main__":
+if __name__ == "__main__":
     unittest.main()
