@@ -159,14 +159,17 @@ def verify_signature(public_key_b64: Any, signature_b64: Any, message: bytes, la
 
 
 def parse_timestamp(value: Any, label: str) -> datetime:
-    if not isinstance(value, str) or not value.endswith("Z"):
+    # The v1 export protocol emits canonical UTC timestamps at whole-second
+    # precision. Reject permissive fromisoformat variants before parsing.
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",
+        value,
+    ):
         raise VerificationError(f"{label}_timestamp_invalid")
     try:
-        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+        parsed = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     except ValueError as exc:
         raise VerificationError(f"{label}_timestamp_invalid") from exc
-    if parsed.tzinfo != timezone.utc:
-        raise VerificationError(f"{label}_timestamp_not_utc")
     return parsed
 
 
@@ -189,6 +192,14 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     keys = trust.get("keys")
     policy = trust.get("policy")
     require(isinstance(keys, dict) and isinstance(policy, dict), "trust_config_invalid")
+    require(
+        isinstance(trust.get("runtime_id"), str) and HEX32.fullmatch(trust["runtime_id"]) is not None,
+        "runtime_id_pin_invalid",
+    )
+    require(
+        isinstance(trust.get("source_revision"), str) and HEX40.fullmatch(trust["source_revision"]) is not None,
+        "source_revision_pin_invalid",
+    )
     export_key_id = metadata.get("export_key_id")
     anchor_key_id = metadata.get("anchor_key_id")
     require(export_key_id == trust.get("export_key_id"), "export_key_id_mismatch")
