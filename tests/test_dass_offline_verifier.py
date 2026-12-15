@@ -1,0 +1,183 @@
+import base64
+import copy
+import json
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from tools.dass_offline_verifier import (
+    ANCHOR_DOMAIN, EXPORT_DOMAIN, PRODUCER_DOMAIN, RECEIPT_DOMAIN,
+    canonical_json, parse_json_bytes, verify, VerificationError,
+)
+
+def b64(value):
+    return base64.b64encode(value).decode("ascii")
+
+def public_b64(key):
+    return b64(key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    ))
+
+def signed(key, domain, value):
+    return b64(key.sign(domain + canonical_json(value)))
+
+class OfflineVerifierTests(unittest.TestCase):
+    def setUp(self):
+        self.export_key = Ed25519PrivateKey.generate()
+        self.anchor_key = Ed25519PrivateKey.generate()
+        self.producer_key = Ed25519PrivateKey.generate()
+        self.now = datetime.now(timezone.utc).replace(microsecond=0)
+        self.runtime = "a" * 32
+        self.anchor_id = "11111111-1111-4111-8111-111111111111"
+        self.observation = "22222222-2222-4222-8222-222222222222"
+        self.run_id = "12345"
+        self.revision = "b" * 40
+        self.schedule = (self.now - timedelta(minutes=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.trust = {
+            "export_key_id": "export-test-v1",
+            "anchor_key_id": "witness-test-v1",
+            "runtime_id": self.runtime,
+            "keys": {
+                "export": public_b64(self.export_key),
+                "anchor": public_b64(self.anchor_key),
+                "producer": public_b64(self.producer_key),
+            },
+            "policy": {
+                "policy_id": "dass-witness-policy-45s-v1",
+                "interval_seconds": 45,
+                "max_lateness_seconds": 5,
+                "max_gap_seconds": 50,
+                "minimum_samples": 15,
+                "minimum_elapsed_seconds": 600,
+                "maximum_evidence_age_seconds": 3600,
+            },
+        }
+        self.bundle = self.make_bundle()
+
+    def make_bundle(self):
+        anchor = {
+            "protocol": "hands-off-engine.dass-witness.schedule-anchor.v2",
+            "anchor_id": self.anchor_id,
+            "runtime_id": self.runtime,
+            "observation_id": self.observation,
+            "policy_id": self.trust["policy"]["policy_id"],
+            "run_id": self.run_id,
+            "source_revision": self.revision,
+            "guard_generation": 7,
+            "schedule_anchor": self.schedule,
+            "interval_seconds": 45,
+            "max_lateness_seconds": 5,
+            "witness_created_at": self.schedule,
+            "witness_key_id": "witness-test-v1",
+        }
+        anchor_signature = signed(self.anchor_key, ANCHOR_DOMAIN, anchor)
+        rows = []
+        previous = "0" * 64
+        for seq in range(1, 16):
+            observed = self.now - timedelta(seconds=(15 - seq) * 45 + 5)
+            timestamp = observed.strftime("%Y-%m-%dT%H:%M:%SZ")
+            payload = {
+                "protocol": "hands-off-engine.dass-witness.heartbeat.v2",
+                "anchor_id": self.anchor_id,
+                "observation_id": self.observation,
+                "policy_id": self.trust["policy"]["policy_id"],
+                "schedule_anchor": self.schedule,
+                "run_id": self.run_id,
+                "runtime_id": self.runtime,
+                "sequence": seq,
+                "source_revision": self.revision,
+                "guard_generation": 7,
+                "sample_id": f"{self.run_id}:{self.runtime}:{seq}",
+                "previous_sample_sha256": previous,
+                "producer_timestamp": timestamp,
+            }
+            digest = __import__("hashlib").sha256(canonical_json(payload)).hexdigest()
+            receipt = {
+                "accepted": True,
+                "anchor_id": self.anchor_id,
+                "observation_id": self.observation,
+                "policy_id": self.trust["policy"]["policy_id"],
+                "schedule_anchor": self.schedule,
+                "sequence": seq,
+                "sample_sha256": digest,
+                "sample_id": payload["sample_id"],
+                "runtime_id": self.runtime,
+                "witness_record_id": f"record-{seq}",
+                "witness_timestamp": timestamp,
+            }
+            rows.append({
+                "runtime_id": self.runtime,
+                "sequence": seq,
+                "anchor_id": self.anchor_id,
+                "payload": payload,
+                "sample_sha256": digest,
+                "producer_signature": signed(self.producer_key, PRODUCER_DOMAIN, payload),
+                "receipt": receipt,
+                "witness_signature": signed(self.anchor_key, RECEIPT_DOMAIN, receipt),
+            })
+            previous = digest
+        metadata = {
+            "export_protocol": "hands-off-engine.dass-witness.export.v1",
+            "export_id": "export-test-1",
+            "export_key_id": "export-test-v1",
+            "anchor_id": self.anchor_id,
+            "anchor_envelope": anchor,
+            "anchor_signature": anchor_signature,
+            "anchor_key_id": "witness-test-v1",
+            "anchor_sha256": __import__("hashlib").sha256(canonical_json(anchor)).hexdigest(),
+            "snapshot_id": "snapshot-test-1",
+            "snapshot_at": self.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "runtime_id": self.runtime,
+            "observation_id": self.observation,
+            "policy_id": self.trust["policy"]["policy_id"],
+            "schedule_anchor": self.schedule,
+            "sample_count": len(rows),
+            "first_sequence": 1,
+            "last_sequence": len(rows),
+            "first_witness_timestamp": rows[0]["receipt"]["witness_timestamp"],
+            "last_witness_timestamp": rows[-1]["receipt"]["witness_timestamp"],
+            "head_sample_sha256": previous,
+            "rows_sha256": __import__("hashlib").sha256(canonical_json(rows)).hexdigest(),
+            "run_id": self.run_id,
+            "source_revision": self.revision,
+            "guard_generation": 7,
+        }
+        return {"metadata": metadata, "rows": rows,
+                "signature": signed(self.export_key, EXPORT_DOMAIN, metadata)}
+
+    def test_valid_synthetic_bundle_passes_without_authority(self):
+        result = verify(self.bundle, self.trust)
+        self.assertEqual(result["status"], "PASS")
+        self.assertFalse(result["authorizes_execution"])
+        self.assertEqual(result["sample_count"], 15)
+
+    def test_mutated_payload_is_rejected(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["rows"][3]["payload"]["guard_generation"] = 8
+        with self.assertRaises(VerificationError):
+            verify(bundle, self.trust)
+
+    def test_wrong_export_key_is_rejected(self):
+        trust = copy.deepcopy(self.trust)
+        trust["keys"]["export"] = public_b64(Ed25519PrivateKey.generate())
+        with self.assertRaises(VerificationError):
+            verify(self.bundle, trust)
+
+    def test_duplicate_json_keys_are_rejected(self):
+        with self.assertRaises(VerificationError):
+            parse_json_bytes(b'{"x":1,"x":2}', 100)
+
+    def test_float_values_are_rejected(self):
+        with self.assertRaises(VerificationError):
+            parse_json_bytes(b'{"x":1.5}', 100)
+
+    def test_missing_sample_is_rejected(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["rows"].pop(4)
+        with self.assertRaises(VerificationError):
+            verify(bundle, self.trust)
+
+if __name__ == "__main__":
+    unittest.main()
