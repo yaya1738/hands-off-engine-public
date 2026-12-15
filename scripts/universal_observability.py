@@ -9,6 +9,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -26,10 +27,20 @@ REQUIRED_FIELDS = {
     "schema_version", "observation_id", "system", "metric", "status",
     "source", "observed_at", "recorded_at", "confidence",
 }
-SECRET_KEYS = {
-    "token", "access_token", "refresh_token", "password", "passwd", "secret",
-    "private_key", "api_key", "authorization", "cookie", "credential",
-}
+SECRET_KEY_PARTS = (
+    "token", "password", "passwd", "secret", "privatekey", "apikey",
+    "authorization", "cookie", "credential",
+)
+SECRET_VALUE_PATTERNS = (
+    re.compile(r"(?i)\\bbearer\\s+[A-Za-z0-9._~+/-]{12,}"),
+    re.compile(r"\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,})\\b"),
+    re.compile(r"\\bAKIA[0-9A-Z]{16}\\b"),
+    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |)PRIVATE KEY-----"),
+    re.compile(r"(?i)\\b(?:api[_-]?key|access[_-]?token|client[_-]?secret)\\s*[:=]\\s*[^\\s,;]{8,}"),
+)
+MAX_JSON_DEPTH = 12
+MAX_JSON_NODES = 4096
+MAX_STRING_LENGTH = 4096
 
 
 def _parse_time(value: Any, field: str, *, nullable: bool = False) -> datetime | None:
@@ -46,18 +57,35 @@ def _parse_time(value: Any, field: str, *, nullable: bool = False) -> datetime |
     return parsed.astimezone(timezone.utc)
 
 
-def _reject_secret_fields(value: Any, path: str = "value") -> None:
-    if isinstance(value, dict):
-        for key, child in value.items():
-            normalized = str(key).lower().replace("-", "_")
-            if normalized in SECRET_KEYS or any(
-                marker in normalized for marker in ("access_token", "private_key", "password")
-            ):
-                raise ValueError(f"secret-like field is forbidden at {path}.{key}")
-            _reject_secret_fields(child, f"{path}.{key}")
-    elif isinstance(value, list):
-        for index, child in enumerate(value):
-            _reject_secret_fields(child, f"{path}[{index}]")
+def _reject_secret_fields(value: Any, path: str = "observation") -> None:
+    """Reject credential-shaped keys/values throughout the entire record."""
+    remaining = MAX_JSON_NODES
+
+    def visit(node: Any, location: str, depth: int) -> None:
+        nonlocal remaining
+        remaining -= 1
+        if remaining < 0:
+            raise ValueError("observation exceeds maximum JSON node count")
+        if depth > MAX_JSON_DEPTH:
+            raise ValueError("observation exceeds maximum JSON nesting depth")
+        if isinstance(node, dict):
+            for key, child in node.items():
+                if not isinstance(key, str):
+                    raise ValueError(f"non-string object key at {location}")
+                normalized = re.sub(r"[^a-z0-9]", "", key.casefold())
+                if any(part in normalized for part in SECRET_KEY_PARTS):
+                    raise ValueError(f"secret-like field is forbidden at {location}.{key}")
+                visit(child, f"{location}.{key}", depth + 1)
+        elif isinstance(node, list):
+            for index, child in enumerate(node):
+                visit(child, f"{location}[{index}]", depth + 1)
+        elif isinstance(node, str):
+            if len(node) > MAX_STRING_LENGTH:
+                raise ValueError(f"string exceeds {MAX_STRING_LENGTH} characters at {location}")
+            if any(pattern.search(node) for pattern in SECRET_VALUE_PATTERNS):
+                raise ValueError(f"credential-like value is forbidden at {location}")
+
+    visit(value, path, 0)
 
 
 def validate_observation(item: Any) -> dict[str, Any]:
@@ -115,8 +143,8 @@ def validate_observation(item: Any) -> dict[str, Any]:
         not isinstance(tag, str) or len(tag) > 64 for tag in tags
     ) or len(set(tags)) != len(tags):
         raise ValueError("tags must be unique strings of at most 64 characters")
+    _reject_secret_fields(item)
     if "value" in item:
-        _reject_secret_fields(item["value"])
         encoded = json.dumps(item["value"], ensure_ascii=False, allow_nan=False)
         if len(encoded.encode("utf-8")) > 16384:
             raise ValueError("value exceeds 16 KiB")
