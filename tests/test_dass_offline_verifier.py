@@ -76,7 +76,8 @@ class OfflineVerifierTests(unittest.TestCase):
         rows = []
         previous = "0" * 64
         for seq in range(1, 16):
-            observed = self.now - timedelta(seconds=(15 - seq) * 45 + 5)
+            schedule_origin = datetime.fromisoformat(self.schedule.replace("Z", "+00:00"))
+            observed = schedule_origin + timedelta(seconds=seq * 45 + 2)
             timestamp = observed.strftime("%Y-%m-%dT%H:%M:%SZ")
             payload = {
                 "protocol": "hands-off-engine.dass-witness.heartbeat.v2",
@@ -178,6 +179,43 @@ class OfflineVerifierTests(unittest.TestCase):
         bundle["rows"].pop(4)
         with self.assertRaises(VerificationError):
             verify(bundle, self.trust)
+
+    def test_unaccepted_witness_receipt_is_rejected(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["rows"][0]["receipt"]["accepted"] = False
+        bundle["rows"][0]["witness_signature"] = signed(
+            self.anchor_key, RECEIPT_DOMAIN, bundle["rows"][0]["receipt"]
+        )
+        bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "receipt_not_accepted"):
+            verify(bundle, self.trust)
+
+    def test_late_witness_receipt_is_rejected_even_when_gap_is_regular(self):
+        bundle = copy.deepcopy(self.bundle)
+        row = bundle["rows"][7]
+        late = datetime.fromisoformat(self.schedule.replace("Z", "+00:00")) + timedelta(seconds=8 * 45 + 6)
+        row["receipt"]["witness_timestamp"] = late.strftime("%Y-%m-%dT%H:%M:%SZ")
+        row["witness_signature"] = signed(self.anchor_key, RECEIPT_DOMAIN, row["receipt"])
+        bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "schedule_lateness_policy_failed"):
+            verify(bundle, self.trust)
+
+    def test_receipt_policy_binding_is_enforced(self):
+        bundle = copy.deepcopy(self.bundle)
+        row = bundle["rows"][0]
+        row["receipt"]["policy_id"] = "other-policy"
+        row["witness_signature"] = signed(self.anchor_key, RECEIPT_DOMAIN, row["receipt"])
+        bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "receipt_policy_id_mismatch"):
+            verify(bundle, self.trust)
+
+    def test_deeply_nested_json_is_rejected(self):
+        raw = (b'[' * 70) + b'0' + (b']' * 70)
+        with self.assertRaises(VerificationError):
+            parse_json_bytes(raw, 1000)
 
 if __name__ == "__main__":
     unittest.main()
