@@ -346,7 +346,7 @@ class OfflineVerifierTests(unittest.TestCase):
             self.export_key, EXPORT_DOMAIN, bundle["metadata"]
         )
         with self.assertRaisesRegex(
-            VerificationError, "schedule_expected_timestamp_out_of_range"
+            VerificationError, "policy_interval_seconds_out_of_bounds"
         ):
             verify(bundle, trust)
 
@@ -387,6 +387,40 @@ class OfflineVerifierTests(unittest.TestCase):
         self.assertEqual(failed_stage("first_sequence_binding_failed"), "row_and_chain_integrity")
         self.assertEqual(failed_stage("evidence_stale_or_future"), "temporal_qualification")
         self.assertEqual(failed_stage("receipt_key_id_missing"), "trust_and_policy")
+
+
+    def test_failure_stage_classification_covers_real_error_families(self):
+        cases = {
+            "row_1_receipt_observation_id_mismatch": "cryptographic_bindings",
+            "row_1_receipt_run_id_mismatch": "cryptographic_bindings",
+            "row_1_receipt_digest_mismatch": "cryptographic_bindings",
+            "row_1_receipt_key_id_mismatch": "cryptographic_bindings",
+            "metadata_anchor_source_revision_mismatch": "cryptographic_bindings",
+            "row_2_schedule_lateness_failed": "temporal_qualification",
+            "row_2_chain_mismatch": "row_and_chain_integrity",
+            "policy_interval_seconds_out_of_bounds": "trust_and_policy",
+        }
+        for code, expected in cases.items():
+            with self.subTest(code=code):
+                self.assertEqual(failed_stage(code), expected)
+
+    def test_all_policy_integer_fields_have_explicit_upper_bounds(self):
+        maxima = {
+            "interval_seconds": 86_400,
+            "max_lateness_seconds": 86_400,
+            "max_gap_seconds": 604_800,
+            "minimum_samples": 10_000,
+            "minimum_elapsed_seconds": 31_536_000,
+            "maximum_evidence_age_seconds": 31_536_000,
+        }
+        for field, maximum in maxima.items():
+            trust = copy.deepcopy(self.trust)
+            trust["policy"][field] = maximum + 1
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(
+                    VerificationError, f"policy_{field}_out_of_bounds"
+                ):
+                    verify(self.bundle, trust)
 
 
     def test_cli_failure_emits_provenance_and_staged_checks(self):
