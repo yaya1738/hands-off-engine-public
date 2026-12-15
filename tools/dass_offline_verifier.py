@@ -89,9 +89,20 @@ def parse_json_bytes(raw: bytes, limit: int) -> Any:
         )
     except VerificationError:
         raise
-    except (UnicodeError, json.JSONDecodeError) as exc:
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
         raise VerificationError("invalid_json_or_utf8") from exc
     _validate_domain(value)
+    stack = [(value, 0)]
+    nodes = 0
+    while stack:
+        item, depth = stack.pop()
+        nodes += 1
+        if depth > 64 or nodes > 200_000:
+            raise VerificationError("json_structure_limit_exceeded")
+        if isinstance(item, dict):
+            stack.extend((v, depth + 1) for v in item.values())
+        elif isinstance(item, list):
+            stack.extend((v, depth + 1) for v in item)
     return value
 
 
@@ -241,6 +252,14 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
             producer_key, row.get("producer_signature"),
             PRODUCER_DOMAIN + canonical_json(payload), f"producer_row_{index}"
         )
+        require(receipt.get("accepted") is True, f"row_{index}_receipt_not_accepted")
+        for field, expected in (
+            ("policy_id", metadata.get("policy_id")),
+            ("observation_id", metadata.get("observation_id")),
+            ("run_id", anchor.get("run_id")),
+            ("schedule_anchor", metadata.get("schedule_anchor")),
+        ):
+            require(receipt.get(field) == expected, f"row_{index}_receipt_{field}_mismatch")
         require(receipt.get("sample_sha256") == sample_digest, f"row_{index}_receipt_digest_mismatch")
         require(receipt.get("sample_id") == payload.get("sample_id"), f"row_{index}_receipt_sample_mismatch")
         require(receipt.get("sequence") == index, f"row_{index}_receipt_sequence_mismatch")
