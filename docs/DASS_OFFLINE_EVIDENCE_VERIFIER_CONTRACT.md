@@ -10,12 +10,12 @@ Define a small, independently runnable verifier for an exported DASS witness bun
 
 The operator supplies an explicit trust file containing:
 
-- protocol identifier and policy identifier;
+- trust protocol identifier `hands-off-engine.dass-witness.trust.v1` and policy identifier;
 - expected producer source revision and runtime identity, where the qualification policy requires pinning;
 - Ed25519 public keys and key IDs for the witness anchor signer, independent witness receipt signer, producer signer, and export signer;
 - allowed cadence, lateness, maximum inter-sample gap, minimum sample count, minimum elapsed duration, and checkpoint freshness/expiry limits.
 
-Trust inputs must be provisioned independently of the evidence bundle. A public key or policy embedded only in the bundle is untrusted. Key rotation requires an independently authenticated trust-file update; a bundle cannot rotate its own trust root.
+Policy numeric fields must be actual JSON integers (booleans, numeric strings, and fractional values are rejected); policy bounds must be validated before temporal arithmetic. Trust inputs must be provisioned independently of the evidence bundle. A public key or policy embedded only in the bundle is untrusted. Key rotation requires an independently authenticated trust-file update; a bundle cannot rotate its own trust root.
 
 ## Required verification order
 
