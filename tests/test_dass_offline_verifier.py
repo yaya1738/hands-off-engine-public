@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 from tools.dass_offline_verifier import (
     ANCHOR_DOMAIN, EXPORT_DOMAIN, PRODUCER_DOMAIN, RECEIPT_DOMAIN,
-    canonical_json, failed_stage, make_check_report, report_provenance, parse_json_bytes, parse_timestamp, verify, VerificationError,
+    canonical_json, failed_stage, make_check_report, parse_json_bytes, parse_timestamp, verify, VerificationError,
 )
 
 def b64(value):
