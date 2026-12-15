@@ -212,6 +212,10 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
 
     previous = "0" * 64
     receipt_times: list[datetime] = []
+    schedule_start = parse_timestamp(metadata.get("schedule_anchor"), "schedule_anchor")
+    interval = int(policy.get("interval_seconds", 0))
+    max_lateness = int(policy.get("max_lateness_seconds", -1))
+    require(interval > 0 and max_lateness >= 0, "temporal_policy_invalid")
     for index, row in enumerate(rows, start=1):
         require(isinstance(row, dict), f"row_{index}_not_object")
         payload = row.get("payload")
@@ -244,7 +248,11 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
             anchor_key, row.get("witness_signature"),
             RECEIPT_DOMAIN + canonical_json(receipt), f"receipt_row_{index}"
         )
-        receipt_times.append(parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness"))
+        witnessed_at = parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness")
+        expected_at = schedule_start + __import__("datetime").timedelta(seconds=interval * index)
+        lateness = (witnessed_at - expected_at).total_seconds()
+        require(0 <= lateness <= max_lateness, f"row_{index}_schedule_lateness_failed")
+        receipt_times.append(witnessed_at)
         previous = sample_digest
 
     require(metadata.get("head_sample_sha256") == previous, "head_digest_mismatch")
