@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Offline, non-authorizing verifier for DASS witness export v1 bundles.
+
+Trust configuration is supplied separately from the bundle. No network access,
+credential discovery, or execution authorization is performed.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+EXPORT_PROTOCOL = "hands-off-engine.dass-witness.export.v1"
+ANCHOR_PROTOCOL = "hands-off-engine.dass-witness.schedule-anchor.v2"
+HEARTBEAT_PROTOCOL = "hands-off-engine.dass-witness.heartbeat.v2"
+EXPORT_DOMAIN = b"hands-off-engine:dass-witness:export:v1\n"
+ANCHOR_DOMAIN = b"hands-off-engine:dass-witness:schedule-anchor:v2\n"
+PRODUCER_DOMAIN = b"hands-off-engine:dass-witness:producer:v2\n"
+RECEIPT_DOMAIN = b"hands-off-engine:dass-witness:receipt:v2\n"
+MAX_SAFE_INTEGER = 2**53 - 1
+MAX_BUNDLE_BYTES = 16 * 1024 * 1024
+MAX_ROWS = 10_000
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+HEX32 = re.compile(r"^[0-9a-f]{32}$")
+HEX40 = re.compile(r"^[0-9a-f]{40}$")
+
+
+class VerificationError(Exception):
+    pass
+
+
+def _pairs_no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise VerificationError("duplicate_json_key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_: str) -> None:
+    raise VerificationError("non_finite_number")
+
+
+def _validate_domain(value: Any) -> None:
+    if value is None or isinstance(value, (str, bool)):
+        if isinstance(value, str):
+            try:
+                value.encode("utf-8", "strict")
+            except UnicodeError as exc:
+                raise VerificationError("invalid_unicode_scalar") from exc
+        return
+    if isinstance(value, int) and not isinstance(value, bool):
+        if abs(value) > MAX_SAFE_INTEGER:
+            raise VerificationError("unsafe_integer")
+        return
+    if isinstance(value, float):
+        raise VerificationError("non_integer_number")
+    if isinstance(value, list):
+        for item in value:
+            _validate_domain(item)
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _validate_domain(key)
+            _validate_domain(item)
+        return
+    raise VerificationError("unsupported_json_value")
+
+
+def parse_json_bytes(raw: bytes, limit: int) -> Any:
+    if len(raw) > limit:
+        raise VerificationError("input_too_large")
+    try:
+        text = raw.decode("utf-8", "strict")
+        value = json.loads(
+            text,
+            object_pairs_hook=_pairs_no_duplicates,
+            parse_constant=_reject_constant,
+        )
+    except VerificationError:
+        raise
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise VerificationError("invalid_json_or_utf8") from exc
+    _validate_domain(value)
+    return value
+
+
+def canonical_json(value: Any) -> bytes:
+    _validate_domain(value)
+    # Matches JSON.stringify for the protocol's restricted integer-only JSON domain.
+    return json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+
+
+def sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def decode_key(value: Any, label: str) -> bytes:
+    if not isinstance(value, str):
+        raise VerificationError(f"{label}_key_missing")
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except Exception as exc:
+        raise VerificationError(f"{label}_key_invalid_base64") from exc
+    if len(raw) != 32:
+        raise VerificationError(f"{label}_key_invalid_length")
+    return raw
+
+
+def decode_signature(value: Any, label: str) -> bytes:
+    if not isinstance(value, str):
+        raise VerificationError(f"{label}_signature_missing")
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except Exception as exc:
+        raise VerificationError(f"{label}_signature_invalid_base64") from exc
+    if len(raw) != 64:
+        raise VerificationError(f"{label}_signature_invalid_length")
+    return raw
+
+
+def verify_signature(public_key_b64: Any, signature_b64: Any, message: bytes, label: str) -> None:
+    key = Ed25519PublicKey.from_public_bytes(decode_key(public_key_b64, label))
+    signature = decode_signature(signature_b64, label)
+    try:
+        key.verify(signature, message)
+    except InvalidSignature as exc:
+        raise VerificationError(f"{label}_signature_invalid") from exc
+
+
+def parse_timestamp(value: Any, label: str) -> datetime:
+    if not isinstance(value, str) or not value.endswith("Z"):
+        raise VerificationError(f"{label}_timestamp_invalid")
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError as exc:
+        raise VerificationError(f"{label}_timestamp_invalid") from exc
+    if parsed.tzinfo != timezone.utc:
+        raise VerificationError(f"{label}_timestamp_not_utc")
+    return parsed
+
+
+def require(condition: bool, code: str) -> None:
+    if not condition:
+        raise VerificationError(code)
+
+
+def verify(bundle: Any, trust: Any) -> dict[str, Any]:
+    require(isinstance(bundle, dict), "bundle_not_object")
+    require(isinstance(trust, dict), "trust_not_object")
+    metadata = bundle.get("metadata")
+    rows = bundle.get("rows")
+    signature = bundle.get("signature")
+    require(isinstance(metadata, dict), "metadata_missing")
+    require(isinstance(rows, list), "rows_missing")
+    require(0 < len(rows) <= MAX_ROWS, "row_count_out_of_bounds")
+    require(metadata.get("export_protocol") == EXPORT_PROTOCOL, "export_protocol_mismatch")
+
+    keys = trust.get("keys")
+    policy = trust.get("policy")
+    require(isinstance(keys, dict) and isinstance(policy, dict), "trust_config_invalid")
+    export_key_id = metadata.get("export_key_id")
+    anchor_key_id = metadata.get("anchor_key_id")
+    require(export_key_id == trust.get("export_key_id"), "export_key_id_mismatch")
+    require(anchor_key_id == trust.get("anchor_key_id"), "anchor_key_id_mismatch")
+    export_key = keys.get("export")
+    anchor_key = keys.get("anchor")
+    producer_key = keys.get("producer")
+    require(all(isinstance(v, str) for v in (export_key, anchor_key, producer_key)), "trust_keys_missing")
+
+    verify_signature(
+        export_key, signature, EXPORT_DOMAIN + canonical_json(metadata), "export"
+    )
+    require(metadata.get("rows_sha256") == sha256_hex(canonical_json(rows)), "rows_digest_mismatch")
+    anchor = metadata.get("anchor_envelope")
+    require(isinstance(anchor, dict), "anchor_missing")
+    require(metadata.get("anchor_sha256") == sha256_hex(canonical_json(anchor)), "anchor_digest_mismatch")
+    verify_signature(
+        anchor_key, metadata.get("anchor_signature"),
+        ANCHOR_DOMAIN + canonical_json(anchor), "anchor"
+    )
+    require(anchor.get("protocol") == ANCHOR_PROTOCOL, "anchor_protocol_mismatch")
+    require(anchor.get("witness_key_id") == anchor_key_id, "anchor_signing_key_id_mismatch")
+
+    binding_fields = (
+        "anchor_id", "runtime_id", "observation_id", "policy_id",
+        "run_id", "source_revision", "guard_generation", "schedule_anchor",
+    )
+    for field in binding_fields:
+        require(metadata.get(field) == anchor.get(field), f"metadata_anchor_{field}_mismatch")
+    require(metadata.get("runtime_id") == trust.get("runtime_id"), "runtime_id_not_pinned")
+    require(metadata.get("policy_id") == policy.get("policy_id"), "policy_id_mismatch")
+    require(anchor.get("interval_seconds") == policy.get("interval_seconds"), "cadence_mismatch")
+    require(anchor.get("max_lateness_seconds") == policy.get("max_lateness_seconds"), "lateness_policy_mismatch")
+
+    require(metadata.get("sample_count") == len(rows), "sample_count_mismatch")
+    require(metadata.get("first_sequence") == 1, "first_sequence_invalid")
+    require(metadata.get("last_sequence") == len(rows), "last_sequence_invalid")
+    require(metadata.get("first_sequence") == policy.get("first_sequence", 1), "first_sequence_policy_mismatch")
+
+    previous = "0" * 64
+    receipt_times: list[datetime] = []
+    for index, row in enumerate(rows, start=1):
+        require(isinstance(row, dict), f"row_{index}_not_object")
+        payload = row.get("payload")
+        receipt = row.get("receipt")
+        require(isinstance(payload, dict) and isinstance(receipt, dict), f"row_{index}_shape_invalid")
+        require(row.get("sequence") == index and payload.get("sequence") == index, f"row_{index}_sequence_invalid")
+        for field in ("runtime_id", "anchor_id"):
+            require(row.get(field) == metadata.get(field), f"row_{index}_{field}_mismatch")
+            require(payload.get(field) == metadata.get(field), f"row_{index}_payload_{field}_mismatch")
+            require(receipt.get(field) == metadata.get(field), f"row_{index}_receipt_{field}_mismatch")
+        require(payload.get("protocol") == HEARTBEAT_PROTOCOL, f"row_{index}_protocol_mismatch")
+        require(payload.get("policy_id") == metadata.get("policy_id"), f"row_{index}_policy_mismatch")
+        require(payload.get("observation_id") == metadata.get("observation_id"), f"row_{index}_observation_mismatch")
+        require(payload.get("run_id") == metadata.get("run_id"), f"row_{index}_run_mismatch")
+        require(payload.get("source_revision") == metadata.get("source_revision"), f"row_{index}_revision_mismatch")
+        require(payload.get("guard_generation") == metadata.get("guard_generation"), f"row_{index}_generation_mismatch")
+        require(payload.get("schedule_anchor") == metadata.get("schedule_anchor"), f"row_{index}_schedule_mismatch")
+        require(payload.get("sample_id") == f'{metadata["run_id"]}:{metadata["runtime_id"]}:{index}', f"row_{index}_sample_id_invalid")
+        require(payload.get("previous_sample_sha256") == previous, f"row_{index}_chain_mismatch")
+        sample_digest = sha256_hex(canonical_json(payload))
+        require(row.get("sample_sha256") == sample_digest, f"row_{index}_sample_digest_mismatch")
+        verify_signature(
+            producer_key, row.get("producer_signature"),
+            PRODUCER_DOMAIN + canonical_json(payload), f"producer_row_{index}"
+        )
+        require(receipt.get("sample_sha256") == sample_digest, f"row_{index}_receipt_digest_mismatch")
+        require(receipt.get("sample_id") == payload.get("sample_id"), f"row_{index}_receipt_sample_mismatch")
+        require(receipt.get("sequence") == index, f"row_{index}_receipt_sequence_mismatch")
+        verify_signature(
+            anchor_key, row.get("witness_signature"),
+            RECEIPT_DOMAIN + canonical_json(receipt), f"receipt_row_{index}"
+        )
+        receipt_times.append(parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness"))
+        previous = sample_digest
+
+    require(metadata.get("head_sample_sha256") == previous, "head_digest_mismatch")
+    require(metadata.get("first_witness_timestamp") == rows[0]["receipt"].get("witness_timestamp"), "first_witness_timestamp_mismatch")
+    require(metadata.get("last_witness_timestamp") == rows[-1]["receipt"].get("witness_timestamp"), "last_witness_timestamp_mismatch")
+    gaps = [(b - a).total_seconds() for a, b in zip(receipt_times, receipt_times[1:])]
+    max_gap = float(policy.get("max_gap_seconds", 50))
+    require(all(0 < gap <= max_gap for gap in gaps), "witness_gap_policy_failed")
+    elapsed = (receipt_times[-1] - receipt_times[0]).total_seconds()
+    require(len(rows) >= int(policy.get("minimum_samples", 15)), "minimum_sample_count_not_met")
+    require(elapsed >= float(policy.get("minimum_elapsed_seconds", 600)), "minimum_elapsed_duration_not_met")
+    now = datetime.now(timezone.utc)
+    freshness = float(policy.get("maximum_evidence_age_seconds", 3600))
+    require(0 <= (now - receipt_times[-1]).total_seconds() <= freshness, "evidence_stale_or_future")
+    require(metadata.get("first_sequence") == rows[0].get("sequence"), "first_sequence_binding_failed")
+    require(metadata.get("last_sequence") == rows[-1].get("sequence"), "last_sequence_binding_failed")
+
+    return {
+        "status": "PASS",
+        "authorizes_execution": False,
+        "export_id": metadata.get("export_id"),
+        "runtime_id": metadata.get("runtime_id"),
+        "sample_count": len(rows),
+        "elapsed_seconds": elapsed,
+        "maximum_gap_seconds": max(gaps, default=0),
+        "rows_sha256": metadata.get("rows_sha256"),
+        "verifier": "dass-offline-verifier/0.1.0",
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bundle", required=True, type=Path)
+    parser.add_argument("--trust", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        bundle = parse_json_bytes(args.bundle.read_bytes(), MAX_BUNDLE_BYTES)
+        trust = parse_json_bytes(args.trust.read_bytes(), 64 * 1024)
+        report = verify(bundle, trust)
+    except (OSError, VerificationError, ValueError, TypeError) as exc:
+        report = {"status": "FAIL", "authorizes_execution": False, "error": str(exc)}
+        print(json.dumps(report, sort_keys=True))
+        return 1
+    print(json.dumps(report, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
