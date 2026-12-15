@@ -226,6 +226,16 @@ class OfflineVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "source_revision_not_pinned"):
             verify(self.bundle, trust)
 
+    def test_source_revision_must_match_signed_anchor(self):
+        bundle = copy.deepcopy(self.bundle)
+        anchor = bundle["metadata"]["anchor_envelope"]
+        anchor["source_revision"] = "d" * 40
+        bundle["metadata"]["anchor_signature"] = signed(self.anchor_key, ANCHOR_DOMAIN, anchor)
+        bundle["metadata"]["anchor_sha256"] = __import__("hashlib").sha256(canonical_json(anchor)).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "metadata_anchor_source_revision_mismatch"):
+            verify(bundle, self.trust)
+
     def test_receipt_run_binding_is_enforced(self):
         bundle = copy.deepcopy(self.bundle)
         row = bundle["rows"][0]
