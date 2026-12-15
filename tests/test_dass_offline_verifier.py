@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 from tools.dass_offline_verifier import (
     ANCHOR_DOMAIN, EXPORT_DOMAIN, PRODUCER_DOMAIN, RECEIPT_DOMAIN,
-    canonical_json, parse_json_bytes, parse_timestamp, verify, VerificationError,
+    canonical_json, failed_stage, make_check_report, parse_json_bytes, parse_timestamp, verify, VerificationError,
 )
 
 def b64(value):
@@ -335,6 +335,21 @@ class OfflineVerifierTests(unittest.TestCase):
             base64.b64decode(vector["signature_base64"], validate=True),
             base64.b64decode(vector["domain_base64"], validate=True) + canonical,
         )
+
+
+    def test_success_report_marks_each_stage_pass(self):
+        result = verify(self.bundle, self.trust)
+        self.assertEqual([item["status"] for item in result["checks"]], ["PASS"] * 5)
+
+    def test_failure_report_preserves_inconclusive_later_stages(self):
+        checks = make_check_report("cryptographic_bindings")
+        self.assertEqual([item["status"] for item in checks],
+                         ["PASS", "PASS", "FAIL", "INCONCLUSIVE", "INCONCLUSIVE"])
+
+    def test_failure_stage_classification_distinguishes_signature_and_schedule(self):
+        self.assertEqual(failed_stage("receipt_row_1_signature_invalid"), "cryptographic_bindings")
+        self.assertEqual(failed_stage("row_4_schedule_lateness_failed"), "temporal_qualification")
+        self.assertEqual(failed_stage("row_4_chain_mismatch"), "row_and_chain_integrity")
 
 if __name__ == "__main__":
     unittest.main()
