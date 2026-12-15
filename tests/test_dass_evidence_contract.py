@@ -1,4 +1,3 @@
-import copy
 import unittest
 
 from tools.dass_evidence_contract import validate_summary
@@ -67,6 +66,14 @@ class EvidenceContractTests(unittest.TestCase):
         value = passing_summary()
         value["measurement_status"] = []
         self.assertTrue(any("measurement_status" in e for e in validate_summary(value)))
+
+    def test_malformed_count_types_are_rejected_without_crashing(self):
+        for invalid in (None, "5", [], True, -1, 1.5):
+            with self.subTest(value=invalid):
+                value = passing_summary()
+                value["counts"]["runtime_files"] = invalid
+                errors = validate_summary(value)
+                self.assertTrue(any("counts.runtime_files" in error for error in errors))
 
     def test_schema_version_must_be_integer(self):
         value = passing_summary()
