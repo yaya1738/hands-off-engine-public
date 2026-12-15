@@ -179,6 +179,55 @@ def require(condition: bool, code: str) -> None:
         raise VerificationError(code)
 
 
+CHECK_STAGES = (
+    "input_hygiene",
+    "trust_and_policy",
+    "cryptographic_bindings",
+    "row_and_chain_integrity",
+    "temporal_qualification",
+)
+
+
+def failed_stage(code: str) -> str:
+    if code in ("input_too_large", "invalid_json_or_utf8", "duplicate_json_key",
+                "non_finite_number", "non_integer_number", "unsafe_integer",
+                "invalid_unicode_scalar", "json_structure_limit_exceeded"):
+        return "input_hygiene"
+    if code.startswith(("trust_", "policy_", "runtime_id_pin_", "source_revision_pin_")) or code in (
+        "runtime_id_not_pinned", "source_revision_not_pinned", "policy_id_mismatch",
+        "cadence_mismatch", "lateness_policy_mismatch",
+    ):
+        return "trust_and_policy"
+    if code.startswith(("export_", "anchor_")) or code in (
+        "rows_digest_mismatch", "anchor_digest_mismatch",
+        "export_key_id_mismatch", "anchor_key_id_mismatch",
+    ):
+        return "cryptographic_bindings"
+    if code.startswith(("row_", "producer_row_", "receipt_row_")) or code in (
+        "sample_count_mismatch", "first_sequence_invalid", "last_sequence_invalid",
+        "first_sequence_policy_mismatch", "head_digest_mismatch",
+        "first_witness_timestamp_mismatch", "last_witness_timestamp_mismatch",
+    ):
+        return "row_and_chain_integrity"
+    if code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_")):
+        return "temporal_qualification"
+    return "input_hygiene"
+
+
+def make_check_report(failed: str | None = None) -> list[dict[str, str]]:
+    if failed is None:
+        return [{"name": name, "status": "PASS"} for name in CHECK_STAGES]
+    failed_index = CHECK_STAGES.index(failed)
+    return [
+        {"name": name, "status": (
+            "PASS" if index < failed_index else
+            "FAIL" if index == failed_index else
+            "INCONCLUSIVE"
+        )}
+        for index, name in enumerate(CHECK_STAGES)
+    ]
+
+
 def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(isinstance(bundle, dict), "bundle_not_object")
     require(isinstance(trust, dict), "trust_not_object")
@@ -329,6 +378,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
 
     return {
         "status": "PASS",
+        "checks": make_check_report(),
         "authorizes_execution": False,
         "export_id": metadata.get("export_id"),
         "runtime_id": metadata.get("runtime_id"),
@@ -350,7 +400,14 @@ def main() -> int:
         trust = parse_json_bytes(args.trust.read_bytes(), 64 * 1024)
         report = verify(bundle, trust)
     except (OSError, VerificationError, ValueError, TypeError) as exc:
-        report = {"status": "FAIL", "authorizes_execution": False, "error": str(exc)}
+        code = str(exc) if isinstance(exc, VerificationError) else "input_hygiene"
+        stage = failed_stage(code)
+        report = {
+            "status": "FAIL",
+            "checks": make_check_report(stage),
+            "authorizes_execution": False,
+            "error": code,
+        }
         print(json.dumps(report, sort_keys=True))
         return 1
     print(json.dumps(report, sort_keys=True))
