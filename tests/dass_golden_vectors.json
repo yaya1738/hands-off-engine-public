@@ -1,0 +1,17 @@
+{
+  "protocol": "hands-off-engine.dass-golden-vector.v1",
+  "value": {
+    "alpha": "DASS",
+    "count": 15,
+    "nested": {
+      "ok": true,
+      "z": 0
+    },
+    "unicode": "שלום"
+  },
+  "canonical_utf8": "{\"alpha\":\"DASS\",\"count\":15,\"nested\":{\"ok\":true,\"z\":0},\"unicode\":\"שלום\"}",
+  "sha256": "39d13492f9c192f5e0eb570e06d36a20e1582c423b0f419baad6b2a826d96c6a",
+  "domain_base64": "aGFuZHMtb2ZmLWVuZ2luZTpkYXNzLWdvbGRlbi12ZWN0b3I6djEK",
+  "public_key_base64": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+  "signature_base64": "lv3yqVTJ+pNLqwangWGCUFJGiKLaLMlkjwIqoWJTrtW9POoC4aOZVh0Qx/mQVfuey3uu5Izxjeo+Oi/E3OwBAw=="
+}
