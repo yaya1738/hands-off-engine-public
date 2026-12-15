@@ -201,6 +201,12 @@ class OfflineVerifierTests(unittest.TestCase):
     def test_producer_key_id_is_bound_to_signed_payload(self):
         bundle = copy.deepcopy(self.bundle)
         bundle["rows"][0]["payload"]["producer_key_id"] = "substituted-producer"
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
         with self.assertRaisesRegex(VerificationError, "producer_row_1_key_id_mismatch"):
             verify(bundle, self.trust)
 
