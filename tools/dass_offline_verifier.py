@@ -207,7 +207,8 @@ def failed_stage(code: str) -> str:
         return "temporal_qualification"
     if code.startswith("row_") or code in (
         "sample_count_mismatch", "first_sequence_invalid", "last_sequence_invalid",
-        "first_sequence_policy_mismatch", "head_digest_mismatch",
+        "first_sequence_policy_mismatch", "first_sequence_binding_failed",
+        "last_sequence_binding_failed", "head_digest_mismatch",
         "first_witness_timestamp_mismatch", "last_witness_timestamp_mismatch",
     ):
         return "row_and_chain_integrity"
