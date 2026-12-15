@@ -184,6 +184,11 @@ def require(condition: bool, code: str) -> None:
         raise VerificationError(code)
 
 
+def require_integer(value: Any, code: str) -> None:
+    # bool is a subclass of int in Python; protocol counters must be JSON integers.
+    require(type(value) is int, code)
+
+
 CHECK_STAGES = (
     "input_hygiene",
     "trust_and_policy",
@@ -328,6 +333,9 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(anchor.get("interval_seconds") == policy.get("interval_seconds"), "cadence_mismatch")
     require(anchor.get("max_lateness_seconds") == policy.get("max_lateness_seconds"), "lateness_policy_mismatch")
 
+    require_integer(metadata.get("sample_count"), "sample_count_invalid")
+    require_integer(metadata.get("first_sequence"), "first_sequence_invalid")
+    require_integer(metadata.get("last_sequence"), "last_sequence_invalid")
     require(metadata.get("sample_count") == len(rows), "sample_count_mismatch")
     require(metadata.get("first_sequence") == 1, "first_sequence_invalid")
     require(metadata.get("last_sequence") == len(rows), "last_sequence_invalid")
@@ -343,6 +351,8 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         payload = row.get("payload")
         receipt = row.get("receipt")
         require(isinstance(payload, dict) and isinstance(receipt, dict), f"row_{index}_shape_invalid")
+        require_integer(row.get("sequence"), f"row_{index}_sequence_invalid")
+        require_integer(payload.get("sequence"), f"row_{index}_payload_sequence_invalid")
         require(row.get("sequence") == index and payload.get("sequence") == index, f"row_{index}_sequence_invalid")
         for field in ("runtime_id", "anchor_id"):
             require(row.get(field) == metadata.get(field), f"row_{index}_{field}_mismatch")
@@ -373,6 +383,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
             require(receipt.get(field) == expected, f"row_{index}_receipt_{field}_mismatch")
         require(receipt.get("sample_sha256") == sample_digest, f"row_{index}_receipt_digest_mismatch")
         require(receipt.get("sample_id") == payload.get("sample_id"), f"row_{index}_receipt_sample_mismatch")
+        require_integer(receipt.get("sequence"), f"row_{index}_receipt_sequence_invalid")
         require(receipt.get("sequence") == index, f"row_{index}_receipt_sequence_mismatch")
         require(receipt.get("witness_key_id") == receipt_key_id, f"row_{index}_receipt_key_id_mismatch")
         verify_signature(
