@@ -364,7 +364,10 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
             RECEIPT_DOMAIN + canonical_json(receipt), f"receipt_row_{index}"
         )
         witnessed_at = parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness")
-        expected_at = schedule_start + __import__("datetime").timedelta(seconds=interval * index)
+        try:
+            expected_at = schedule_start + __import__("datetime").timedelta(seconds=interval * index)
+        except OverflowError as exc:
+            raise VerificationError("schedule_expected_timestamp_out_of_range") from exc
         lateness = (witnessed_at - expected_at).total_seconds()
         require(0 <= lateness <= max_lateness, f"row_{index}_schedule_lateness_failed")
         receipt_times.append(witnessed_at)
