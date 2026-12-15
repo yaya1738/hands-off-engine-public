@@ -1,8 +1,13 @@
 import base64
 import copy
 import hashlib
+import io
 import json
+import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
@@ -11,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 from tools.dass_offline_verifier import (
     ANCHOR_DOMAIN, EXPORT_DOMAIN, PRODUCER_DOMAIN, RECEIPT_DOMAIN,
-    canonical_json, failed_stage, make_check_report, parse_json_bytes, parse_timestamp, verify, VerificationError,
+    canonical_json, failed_stage, main as verifier_main, make_check_report, parse_json_bytes, parse_timestamp, verify, VerificationError,
 )
 
 def b64(value):
@@ -358,6 +363,31 @@ class OfflineVerifierTests(unittest.TestCase):
         self.assertEqual(failed_stage("row_4_chain_mismatch"), "row_and_chain_integrity")
         self.assertEqual(failed_stage("first_sequence_binding_failed"), "row_and_chain_integrity")
         self.assertEqual(failed_stage("evidence_stale_or_future"), "temporal_qualification")
+
+
+    def test_cli_failure_emits_provenance_and_staged_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle_path = Path(directory) / "bundle.json"
+            trust_path = Path(directory) / "trust.json"
+            bundle_path.write_bytes(canonical_json(self.bundle))
+            bad_trust = copy.deepcopy(self.trust)
+            bad_trust["trust_protocol"] = "unsupported"
+            trust_path.write_bytes(canonical_json(bad_trust))
+            output = io.StringIO()
+            argv = ["dass_offline_verifier", "--bundle", str(bundle_path),
+                    "--trust", str(trust_path)]
+            with patch.object(sys, "argv", argv), redirect_stdout(output):
+                exit_code = verifier_main()
+            report = json.loads(output.getvalue())
+            self.assertEqual(exit_code, 1)
+            self.assertEqual(report["status"], "FAIL")
+            self.assertEqual(report["error"], "trust_protocol_mismatch")
+            self.assertEqual([item["status"] for item in report["checks"]],
+                             ["PASS", "FAIL", "INCONCLUSIVE", "INCONCLUSIVE", "INCONCLUSIVE"])
+            self.assertEqual(report["evidence_sha256"],
+                             hashlib.sha256(canonical_json(self.bundle)).hexdigest())
+            self.assertRegex(report["verifier_source_sha256"], r"^[0-9a-f]{64}$")
+            self.assertFalse(report["authorizes_execution"])
 
 if __name__ == "__main__":
     unittest.main()
