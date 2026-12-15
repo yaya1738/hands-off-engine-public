@@ -205,10 +205,12 @@ class OfflineVerifierTests(unittest.TestCase):
         bundle = copy.deepcopy(self.bundle)
         row = bundle["rows"][0]
         row["receipt"]["observation_id"] = "wrong-observation"
-        row["witness_signature"] = signed(self.anchor_key, RECEIPT_DOMAIN, row["receipt"])
+        # Preserve a valid independent receipt signature so verification reaches
+        # the semantic observation binding instead of failing at signature validation.
+        row["witness_signature"] = signed(self.receipt_key, RECEIPT_DOMAIN, row["receipt"])
         bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
         bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
-        with self.assertRaisesRegex(VerificationError, "receipt_observation_id_mismatch"):
+        with self.assertRaisesRegex(VerificationError, "row_1_receipt_observation_id_mismatch"):
             verify(bundle, self.trust)
 
     def test_deeply_nested_json_is_rejected(self):
