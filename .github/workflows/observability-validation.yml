@@ -1,0 +1,42 @@
+name: Sanitized observability unit tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/universal_observability.py"
+      - "scripts/github_*_observer.py"
+      - "tests/test_*observability.py"
+      - "tests/test_*observer.py"
+      - "schemas/observation.schema.json"
+      - ".github/workflows/observability-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/universal_observability.py"
+      - "scripts/github_*_observer.py"
+      - "tests/test_*observability.py"
+      - "tests/test_*observer.py"
+      - "schemas/observation.schema.json"
+      - ".github/workflows/observability-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: observability-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: Validate sanitized observability components
+        run: |
+          python -m unittest discover -s tests -p 'test_universal_observability.py' -v
+          python -m unittest discover -s tests -p 'test_*observer.py' -v
