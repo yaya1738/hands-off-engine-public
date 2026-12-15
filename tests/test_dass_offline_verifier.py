@@ -319,5 +319,5 @@ class OfflineVerifierTests(unittest.TestCase):
         trust["policy"]["minimum_elapsed_seconds"] = "600"
         with self.assertRaisesRegex(VerificationError, "policy_minimum_elapsed_seconds_invalid"):
             verify(self.bundle, trust)
-\nif __name__ == "__main__":
+if __name__ == "__main__":
     unittest.main()
