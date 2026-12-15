@@ -52,29 +52,36 @@ def _reject_constant(_: str) -> None:
 
 
 def _validate_domain(value: Any) -> None:
-    if value is None or isinstance(value, (str, bool)):
-        if isinstance(value, str):
-            try:
-                value.encode("utf-8", "strict")
-            except UnicodeError as exc:
-                raise VerificationError("invalid_unicode_scalar") from exc
-        return
-    if isinstance(value, int) and not isinstance(value, bool):
-        if abs(value) > MAX_SAFE_INTEGER:
-            raise VerificationError("unsafe_integer")
-        return
-    if isinstance(value, float):
-        raise VerificationError("non_integer_number")
-    if isinstance(value, list):
-        for item in value:
-            _validate_domain(item)
-        return
-    if isinstance(value, dict):
-        for key, item in value.items():
-            _validate_domain(key)
-            _validate_domain(item)
-        return
-    raise VerificationError("unsupported_json_value")
+    # Iterative traversal ensures adversarial nesting cannot exhaust Python's
+    # call stack before the parser's explicit depth/node limits are applied.
+    stack = [value]
+    nodes = 0
+    while stack:
+        item = stack.pop()
+        nodes += 1
+        if nodes > 200_000:
+            raise VerificationError("json_structure_limit_exceeded")
+        if item is None or isinstance(item, (str, bool)):
+            if isinstance(item, str):
+                try:
+                    item.encode("utf-8", "strict")
+                except UnicodeError as exc:
+                    raise VerificationError("invalid_unicode_scalar") from exc
+            continue
+        if isinstance(item, int) and not isinstance(item, bool):
+            if abs(item) > MAX_SAFE_INTEGER:
+                raise VerificationError("unsafe_integer")
+            continue
+        if isinstance(item, float):
+            raise VerificationError("non_integer_number")
+        if isinstance(item, list):
+            stack.extend(item)
+            continue
+        if isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+            continue
+        raise VerificationError("unsupported_json_value")
 
 
 def parse_json_bytes(raw: bytes, limit: int) -> Any:
