@@ -254,7 +254,7 @@ class OfflineVerifierTests(unittest.TestCase):
         bundle = copy.deepcopy(self.bundle)
         row = bundle["rows"][0]
         row["receipt"]["run_id"] = "wrong-run"
-        row["witness_signature"] = signed(self.anchor_key, RECEIPT_DOMAIN, row["receipt"])
+        row["witness_signature"] = signed(self.receipt_key, RECEIPT_DOMAIN, row["receipt"])
         bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
         bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
         with self.assertRaisesRegex(VerificationError, "receipt_run_id_mismatch"):
