@@ -12,7 +12,7 @@ The operator supplies an explicit trust file containing:
 
 - protocol identifier and policy identifier;
 - expected producer source revision and runtime identity, where the qualification policy requires pinning;
-- Ed25519 public keys and key IDs for the witness anchor signer and export signer;
+- Ed25519 public keys and key IDs for the witness anchor signer, independent witness receipt signer, producer signer, and export signer;
 - allowed cadence, lateness, maximum inter-sample gap, minimum sample count, minimum elapsed duration, and checkpoint freshness/expiry limits.
 
 Trust inputs must be provisioned independently of the evidence bundle. A public key or policy embedded only in the bundle is untrusted. Key rotation requires an independently authenticated trust-file update; a bundle cannot rotate its own trust root.
@@ -23,7 +23,7 @@ Trust inputs must be provisioned independently of the evidence bundle. A public 
 2. **Canonicalization:** reproduce the protocol's canonical JSON byte representation exactly. Do not verify signatures over reserialized data until canonicalization has been checked against cross-language golden vectors.
 3. **Export signature:** verify the export envelope's Ed25519 signature using the externally pinned export key and the protocol-specific domain separator.
 4. **Digest binding:** recompute the canonical rows digest and canonical anchor digest; compare both with signed metadata.
-5. **Anchor signature:** verify the schedule-anchor signature using the externally pinned anchor key and its distinct domain separator. Enforce key ID, protocol, policy, cadence, lateness, runtime, observation, run, revision, and guard-generation bindings.
+5. **Anchor signature:** verify the schedule-anchor signature using the externally pinned anchor key and its distinct domain separator. Verify witness receipt signatures with a separately pinned receipt-signing key and key ID; never implicitly reuse the anchor key as the receipt key. Enforce key ID, protocol, policy, cadence, lateness, runtime, observation, run, revision, and guard-generation bindings.
 6. **Row integrity:** require contiguous sequence numbers beginning at one; ensure every row, payload, and witness receipt binds to the same runtime and anchor; recompute each sample digest; verify producer signatures and witness receipt signatures with their separately pinned public keys.
 7. **Chain integrity:** verify previous-sample digest linkage, sample identity, and no gaps, duplicates, or forks. Do not infer missing records from a final sequence number.
 8. **Temporal policy:** use witness receipt timestamps, not producer timestamps, to calculate elapsed duration and inter-receipt gaps. Enforce the pinned schedule, allowed lateness, maximum gap, minimum count, minimum elapsed duration, and freshness limits.
