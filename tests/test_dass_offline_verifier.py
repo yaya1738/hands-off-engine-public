@@ -28,6 +28,7 @@ class OfflineVerifierTests(unittest.TestCase):
         self.export_key = Ed25519PrivateKey.generate()
         self.anchor_key = Ed25519PrivateKey.generate()
         self.producer_key = Ed25519PrivateKey.generate()
+        self.receipt_key = Ed25519PrivateKey.generate()
         self.now = datetime.now(timezone.utc).replace(microsecond=0)
         self.runtime = "a" * 32
         self.anchor_id = "11111111-1111-4111-8111-111111111111"
@@ -38,12 +39,14 @@ class OfflineVerifierTests(unittest.TestCase):
         self.trust = {
             "export_key_id": "export-test-v1",
             "anchor_key_id": "witness-test-v1",
+            "receipt_key_id": "receipt-test-v1",
             "runtime_id": self.runtime,
             "source_revision": self.revision,
             "keys": {
                 "export": public_b64(self.export_key),
                 "anchor": public_b64(self.anchor_key),
                 "producer": public_b64(self.producer_key),
+                "receipt": public_b64(self.receipt_key),
             },
             "policy": {
                 "policy_id": "dass-witness-policy-45s-v1",
@@ -107,6 +110,7 @@ class OfflineVerifierTests(unittest.TestCase):
                 "sample_id": payload["sample_id"],
                 "runtime_id": self.runtime,
                 "witness_record_id": f"record-{seq}",
+                "witness_key_id": "receipt-test-v1",
                 "witness_timestamp": timestamp,
             }
             rows.append({
@@ -117,7 +121,7 @@ class OfflineVerifierTests(unittest.TestCase):
                 "sample_sha256": digest,
                 "producer_signature": signed(self.producer_key, PRODUCER_DOMAIN, payload),
                 "receipt": receipt,
-                "witness_signature": signed(self.anchor_key, RECEIPT_DOMAIN, receipt),
+                "witness_signature": signed(self.receipt_key, RECEIPT_DOMAIN, receipt),
             })
             previous = digest
         metadata = {
@@ -183,7 +187,7 @@ class OfflineVerifierTests(unittest.TestCase):
         bundle = copy.deepcopy(self.bundle)
         row = bundle["rows"][0]
         row["receipt"]["accepted"] = False
-        row["witness_signature"] = signed(self.anchor_key, RECEIPT_DOMAIN, row["receipt"])
+        row["witness_signature"] = signed(self.receipt_key, RECEIPT_DOMAIN, row["receipt"])
         bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
         bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
         with self.assertRaisesRegex(VerificationError, "receipt_not_accepted"):
@@ -274,5 +278,21 @@ class OfflineVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "source_revision_pin_invalid"):
             verify(self.bundle, trust)
 
-if __name__ == "__main__":
+
+    def test_receipt_signature_key_is_separately_pinned(self):
+        trust = copy.deepcopy(self.trust)
+        trust["keys"]["receipt"] = public_b64(Ed25519PrivateKey.generate())
+        with self.assertRaises(VerificationError):
+            verify(self.bundle, trust)
+
+    def test_receipt_key_id_is_bound_to_external_trust(self):
+        bundle = copy.deepcopy(self.bundle)
+        row = bundle["rows"][0]
+        row["receipt"]["witness_key_id"] = "substituted-key"
+        row["witness_signature"] = signed(self.receipt_key, RECEIPT_DOMAIN, row["receipt"])
+        bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "receipt_key_id_mismatch"):
+            verify(bundle, self.trust)
+\nif __name__ == "__main__":
     unittest.main()
