@@ -35,6 +35,8 @@ MAX_LATENESS_SECONDS = 86_400
 MAX_GAP_SECONDS = 604_800
 MAX_MINIMUM_ELAPSED_SECONDS = 31_536_000
 MAX_EVIDENCE_AGE_SECONDS = 31_536_000
+MIN_DASS_SAMPLES = 15
+MIN_DASS_ELAPSED_SECONDS = 600
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
@@ -208,11 +210,12 @@ def failed_stage(code: str) -> str:
     if code.startswith(("trust_", "policy_", "runtime_id_pin_", "source_revision_pin_")) or code in (
         "runtime_id_not_pinned", "source_revision_not_pinned", "policy_id_mismatch",
         "cadence_mismatch", "lateness_policy_mismatch", "receipt_key_id_missing",
+        "producer_key_id_missing",
     ):
         return "trust_and_policy"
     if code.startswith(("export_", "anchor_", "producer_row_", "receipt_row_")) or code in (
         "rows_digest_mismatch", "anchor_digest_mismatch",
-        "export_key_id_mismatch", "anchor_key_id_mismatch",
+        "export_key_id_mismatch", "anchor_key_id_mismatch", "producer_key_id_mismatch",
     ):
         return "cryptographic_bindings"
     if ("schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_"))):
@@ -285,6 +288,8 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(policy["interval_seconds"] > 0, "policy_interval_seconds_invalid")
     require(policy["max_gap_seconds"] > 0, "policy_max_gap_seconds_invalid")
     require(policy["minimum_samples"] > 0, "policy_minimum_samples_invalid")
+    require(policy["minimum_samples"] >= MIN_DASS_SAMPLES, "policy_minimum_samples_below_dass_floor")
+    require(policy["minimum_elapsed_seconds"] >= MIN_DASS_ELAPSED_SECONDS, "policy_minimum_elapsed_seconds_below_dass_floor")
     require(policy["maximum_evidence_age_seconds"] > 0, "policy_maximum_evidence_age_seconds_invalid")
     require(type(policy.get("first_sequence", 1)) is int and policy.get("first_sequence", 1) == 1, "policy_first_sequence_invalid")
     require(
@@ -306,10 +311,13 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(all(isinstance(v, str) for v in (export_key, anchor_key, producer_key, receipt_key)), "trust_keys_missing")
     receipt_key_id = trust.get("receipt_key_id")
     require(isinstance(receipt_key_id, str) and receipt_key_id, "receipt_key_id_missing")
+    producer_key_id = trust.get("producer_key_id")
+    require(isinstance(producer_key_id, str) and producer_key_id, "producer_key_id_missing")
     require(
-        len({export_key_id, anchor_key_id, receipt_key_id}) == 3,
+        len({export_key_id, anchor_key_id, producer_key_id, receipt_key_id}) == 4,
         "trust_key_id_reuse",
     )
+    require(metadata.get("producer_key_id") == producer_key_id, "producer_key_id_mismatch")
     decoded_public_keys = [
         decode_key(export_key, "export"),
         decode_key(anchor_key, "anchor"),
@@ -372,6 +380,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
             require(row.get(field) == metadata.get(field), f"row_{index}_{field}_mismatch")
             require(payload.get(field) == metadata.get(field), f"row_{index}_payload_{field}_mismatch")
             require(receipt.get(field) == metadata.get(field), f"row_{index}_receipt_{field}_mismatch")
+        require(payload.get("producer_key_id") == producer_key_id, f"producer_row_{index}_key_id_mismatch")
         require(payload.get("protocol") == HEARTBEAT_PROTOCOL, f"row_{index}_protocol_mismatch")
         require(payload.get("policy_id") == metadata.get("policy_id"), f"row_{index}_policy_mismatch")
         require(payload.get("observation_id") == metadata.get("observation_id"), f"row_{index}_observation_mismatch")

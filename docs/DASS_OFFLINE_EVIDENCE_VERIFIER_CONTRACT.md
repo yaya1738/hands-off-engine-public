@@ -15,7 +15,7 @@ The operator supplies an explicit trust file containing:
 - Ed25519 public keys and key IDs for the witness anchor signer, independent witness receipt signer, producer signer, and export signer;
 - allowed cadence, lateness, maximum inter-sample gap, minimum sample count, minimum elapsed duration, and checkpoint freshness/expiry limits.
 
-Policy numeric fields must be actual JSON integers (booleans, numeric strings, and fractional values are rejected); policy bounds must be validated before temporal arithmetic. Trust inputs must be provisioned independently of the evidence bundle. A public key or policy embedded only in the bundle is untrusted. Key rotation requires an independently authenticated trust-file update; a bundle cannot rotate its own trust root.
+Policy numeric fields must be actual JSON integers (booleans, numeric strings, and fractional values are rejected); policy bounds must be validated before temporal arithmetic. DASS qualification has a non-weakenable floor of at least 15 independently witnessed observations spanning at least 600 seconds. An external trust policy may require more, but cannot lower either minimum. Trust inputs must be provisioned independently of the evidence bundle. A public key or policy embedded only in the bundle is untrusted. Key rotation requires an independently authenticated trust-file update; a bundle cannot rotate its own trust root.
 
 ## Required verification order
 

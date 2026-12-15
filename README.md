@@ -41,9 +41,10 @@ policy. The pinned source revision must also match the witness-signed schedule
 anchor. Protect and review trust-file changes independently of evidence exports.
 
 The verifier enforces signature domains, receipt acceptance and bindings,
-sequence/hash-chain continuity, schedule cadence/lateness, minimum sample count
-and elapsed duration, evidence freshness, JSON size/depth/node bounds, and
-integer-only canonical JSON. It returns a machine-readable PASS/FAIL report and
+sequence/hash-chain continuity, schedule cadence/lateness, a non-weakenable
+minimum of 15 observations spanning at least 600 seconds (trust may strengthen
+this floor), evidence freshness, JSON size/depth/node bounds, and integer-only
+canonical JSON. It returns a machine-readable PASS/FAIL report and
 always sets `authorizes_execution` to `false`.
 
 The unit tests use ephemeral synthetic keys and fabricated timestamps to test

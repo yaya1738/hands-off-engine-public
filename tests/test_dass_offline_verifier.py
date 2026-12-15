@@ -47,6 +47,7 @@ class OfflineVerifierTests(unittest.TestCase):
             "trust_protocol": "hands-off-engine.dass-witness.trust.v1",
             "export_key_id": "export-test-v1",
             "anchor_key_id": "witness-test-v1",
+            "producer_key_id": "producer-test-v1",
             "receipt_key_id": "receipt-test-v1",
             "runtime_id": self.runtime,
             "source_revision": self.revision,
@@ -92,6 +93,7 @@ class OfflineVerifierTests(unittest.TestCase):
             timestamp = observed.strftime("%Y-%m-%dT%H:%M:%SZ")
             payload = {
                 "protocol": "hands-off-engine.dass-witness.heartbeat.v2",
+                "producer_key_id": self.trust["producer_key_id"],
                 "anchor_id": self.anchor_id,
                 "observation_id": self.observation,
                 "policy_id": self.trust["policy"]["policy_id"],
@@ -136,6 +138,7 @@ class OfflineVerifierTests(unittest.TestCase):
             "export_protocol": "hands-off-engine.dass-witness.export.v1",
             "export_id": "export-test-1",
             "export_key_id": "export-test-v1",
+            "producer_key_id": self.trust["producer_key_id"],
             "anchor_id": self.anchor_id,
             "anchor_envelope": anchor,
             "anchor_signature": anchor_signature,
@@ -186,6 +189,24 @@ class OfflineVerifierTests(unittest.TestCase):
     def test_trust_rejects_reused_signing_key_ids(self):
         trust = copy.deepcopy(self.trust)
         trust["receipt_key_id"] = trust["anchor_key_id"]
+        with self.assertRaisesRegex(VerificationError, "trust_key_id_reuse"):
+            verify(self.bundle, trust)
+
+    def test_producer_key_id_is_required_in_external_trust(self):
+        trust = copy.deepcopy(self.trust)
+        del trust["producer_key_id"]
+        with self.assertRaisesRegex(VerificationError, "producer_key_id_missing"):
+            verify(self.bundle, trust)
+
+    def test_producer_key_id_is_bound_to_signed_payload(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["rows"][0]["payload"]["producer_key_id"] = "substituted-producer"
+        with self.assertRaisesRegex(VerificationError, "producer_row_1_key_id_mismatch"):
+            verify(bundle, self.trust)
+
+    def test_producer_key_id_cannot_reuse_another_signer_id(self):
+        trust = copy.deepcopy(self.trust)
+        trust["producer_key_id"] = trust["receipt_key_id"]
         with self.assertRaisesRegex(VerificationError, "trust_key_id_reuse"):
             verify(self.bundle, trust)
 
@@ -402,6 +423,18 @@ class OfflineVerifierTests(unittest.TestCase):
         trust = copy.deepcopy(self.trust)
         trust["policy"]["minimum_elapsed_seconds"] = "600"
         with self.assertRaisesRegex(VerificationError, "policy_minimum_elapsed_seconds_invalid"):
+            verify(self.bundle, trust)
+
+    def test_policy_cannot_lower_dass_sample_floor(self):
+        trust = copy.deepcopy(self.trust)
+        trust["policy"]["minimum_samples"] = 14
+        with self.assertRaisesRegex(VerificationError, "policy_minimum_samples_below_dass_floor"):
+            verify(self.bundle, trust)
+
+    def test_policy_cannot_lower_dass_elapsed_floor(self):
+        trust = copy.deepcopy(self.trust)
+        trust["policy"]["minimum_elapsed_seconds"] = 599
+        with self.assertRaisesRegex(VerificationError, "policy_minimum_elapsed_seconds_below_dass_floor"):
             verify(self.bundle, trust)
 
     def test_extreme_interval_fails_closed_instead_of_leaking_overflow(self):
