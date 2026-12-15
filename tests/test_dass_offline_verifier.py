@@ -329,6 +329,27 @@ class OfflineVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "policy_minimum_elapsed_seconds_invalid"):
             verify(self.bundle, trust)
 
+    def test_extreme_interval_fails_closed_instead_of_leaking_overflow(self):
+        bundle = copy.deepcopy(self.bundle)
+        trust = copy.deepcopy(self.trust)
+        extreme_interval = 1_000_000_000_000
+        trust["policy"]["interval_seconds"] = extreme_interval
+        anchor = bundle["metadata"]["anchor_envelope"]
+        anchor["interval_seconds"] = extreme_interval
+        bundle["metadata"]["anchor_signature"] = signed(
+            self.anchor_key, ANCHOR_DOMAIN, anchor
+        )
+        bundle["metadata"]["anchor_sha256"] = hashlib.sha256(
+            canonical_json(anchor)
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "schedule_expected_timestamp_out_of_range"
+        ):
+            verify(bundle, trust)
+
     def test_shared_golden_vector_matches_python_canonicalization_hash_and_signature(self):
         vector_path = Path(__file__).with_name("dass_golden_vectors.json")
         vector = json.loads(vector_path.read_text(encoding="utf-8"))
