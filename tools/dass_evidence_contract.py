@@ -85,7 +85,18 @@ def validate_summary(value: Any) -> list[str]:
             if not isinstance(passed, bool):
                 errors.append(f"gates.{key} must be boolean")
 
-    if isinstance(counts, dict) and set(counts) == COUNT_FIELDS:
+    # Do not compare malformed count values. The validation errors above are
+    # sufficient; attempting runtime_files > 0 on a string/list/None would
+    # otherwise raise TypeError instead of returning a fail-closed result.
+    counts_are_valid = (
+        isinstance(counts, dict)
+        and set(counts) == COUNT_FIELDS
+        and all(
+            isinstance(count, int) and not isinstance(count, bool) and count >= 0
+            for count in counts.values()
+        )
+    )
+    if counts_are_valid:
         expected = {
             "non_empty_runtime_surface": counts["runtime_files"] > 0,
             "no_unclassified_operational_files": counts["unclassified_operational_files"] == 0,
