@@ -34,7 +34,7 @@ class OfflineVerifierTests(unittest.TestCase):
         self.observation = "22222222-2222-4222-8222-222222222222"
         self.run_id = "12345"
         self.revision = "b" * 40
-        self.schedule = (self.now - timedelta(minutes=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.schedule = (self.now - timedelta(seconds=680)).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.trust = {
             "export_key_id": "export-test-v1",
             "anchor_key_id": "witness-test-v1",
