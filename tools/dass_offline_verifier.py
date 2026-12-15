@@ -198,21 +198,20 @@ def failed_stage(code: str) -> str:
         "cadence_mismatch", "lateness_policy_mismatch",
     ):
         return "trust_and_policy"
-    if code.startswith(("export_", "anchor_")) or code in (
+    if code.startswith(("export_", "anchor_", "producer_row_", "receipt_row_")) or code in (
         "rows_digest_mismatch", "anchor_digest_mismatch",
         "export_key_id_mismatch", "anchor_key_id_mismatch",
     ):
         return "cryptographic_bindings"
-    if code.startswith(("row_", "producer_row_", "receipt_row_")) or code in (
+    if ("schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_"))):
+        return "temporal_qualification"
+    if code.startswith("row_") or code in (
         "sample_count_mismatch", "first_sequence_invalid", "last_sequence_invalid",
         "first_sequence_policy_mismatch", "head_digest_mismatch",
         "first_witness_timestamp_mismatch", "last_witness_timestamp_mismatch",
     ):
         return "row_and_chain_integrity"
-    if code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_")):
-        return "temporal_qualification"
     return "input_hygiene"
-
 
 def make_check_report(failed: str | None = None) -> list[dict[str, str]]:
     if failed is None:
