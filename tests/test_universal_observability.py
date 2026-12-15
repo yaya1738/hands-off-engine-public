@@ -81,6 +81,32 @@ class UniversalObservabilityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "secret-like"):
             append_observation(self.path, item)
 
+    def test_secret_like_keys_rejected_outside_value(self):
+        cases = [
+            {"source": {"kind": "api", "name": "collector",
+                        "reference": "https://example.invalid/?apiKey=secret-value"}},
+            {"reason": "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456"},
+            {"blocking_issue": "client_secret=abcdefghijklmnop"},
+            {"tags": ["safe", "ghp_abcdefghijklmnopqrstuvwxyz1234567890"]},
+        ]
+        for change in cases:
+            with self.subTest(change=change):
+                item = observation()
+                item.update(change)
+                with self.assertRaisesRegex(ValueError, "secret-like|credential-like"):
+                    validate_observation(item)
+
+    def test_deeply_nested_value_rejected(self):
+        value = "leaf"
+        for _ in range(14):
+            value = [value]
+        with self.assertRaisesRegex(ValueError, "nesting depth"):
+            validate_observation(observation(value=value))
+
+    def test_non_finite_numbers_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_observation(observation(value=float("nan")))
+
     def test_corruption_fails_closed(self):
         append_observation(self.path, observation())
         self.path.write_text(self.path.read_text() + json.dumps({"tampered": True}) + chr(10))
