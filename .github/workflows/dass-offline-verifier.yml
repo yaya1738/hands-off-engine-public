@@ -5,6 +5,8 @@ on:
     paths:
       - "tools/dass_offline_verifier.py"
       - "tests/test_dass_offline_verifier.py"
+      - "tests/dass_golden_vectors.json"
+      - "tests/verify_dass_golden_vectors.mjs"
       - ".github/workflows/dass-offline-verifier.yml"
   push:
     branches:
