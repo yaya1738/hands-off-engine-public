@@ -20,6 +20,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 EXPORT_PROTOCOL = "hands-off-engine.dass-witness.export.v1"
+TRUST_PROTOCOL = "hands-off-engine.dass-witness.trust.v1"
 ANCHOR_PROTOCOL = "hands-off-engine.dass-witness.schedule-anchor.v2"
 HEARTBEAT_PROTOCOL = "hands-off-engine.dass-witness.heartbeat.v2"
 EXPORT_DOMAIN = b"hands-off-engine:dass-witness:export:v1\n"
@@ -189,9 +190,24 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(0 < len(rows) <= MAX_ROWS, "row_count_out_of_bounds")
     require(metadata.get("export_protocol") == EXPORT_PROTOCOL, "export_protocol_mismatch")
 
+    require(trust.get("trust_protocol") == TRUST_PROTOCOL, "trust_protocol_mismatch")
     keys = trust.get("keys")
     policy = trust.get("policy")
     require(isinstance(keys, dict) and isinstance(policy, dict), "trust_config_invalid")
+    integer_policy_fields = (
+        "interval_seconds", "max_lateness_seconds", "max_gap_seconds",
+        "minimum_samples", "minimum_elapsed_seconds",
+        "maximum_evidence_age_seconds",
+    )
+    for field in integer_policy_fields:
+        value = policy.get(field)
+        require(type(value) is int, f"policy_{field}_invalid")
+        require(value >= 0, f"policy_{field}_negative")
+    require(policy["interval_seconds"] > 0, "policy_interval_seconds_invalid")
+    require(policy["max_gap_seconds"] > 0, "policy_max_gap_seconds_invalid")
+    require(policy["minimum_samples"] > 0, "policy_minimum_samples_invalid")
+    require(policy["maximum_evidence_age_seconds"] > 0, "policy_maximum_evidence_age_seconds_invalid")
+    require(type(policy.get("first_sequence", 1)) is int and policy.get("first_sequence", 1) == 1, "policy_first_sequence_invalid")
     require(
         isinstance(trust.get("runtime_id"), str) and HEX32.fullmatch(trust["runtime_id"]) is not None,
         "runtime_id_pin_invalid",
@@ -246,9 +262,8 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     previous = "0" * 64
     receipt_times: list[datetime] = []
     schedule_start = parse_timestamp(metadata.get("schedule_anchor"), "schedule_anchor")
-    interval = int(policy.get("interval_seconds", 0))
-    max_lateness = int(policy.get("max_lateness_seconds", -1))
-    require(interval > 0 and max_lateness >= 0, "temporal_policy_invalid")
+    interval = policy["interval_seconds"]
+    max_lateness = policy["max_lateness_seconds"]
     for index, row in enumerate(rows, start=1):
         require(isinstance(row, dict), f"row_{index}_not_object")
         payload = row.get("payload")
@@ -301,13 +316,13 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(metadata.get("first_witness_timestamp") == rows[0]["receipt"].get("witness_timestamp"), "first_witness_timestamp_mismatch")
     require(metadata.get("last_witness_timestamp") == rows[-1]["receipt"].get("witness_timestamp"), "last_witness_timestamp_mismatch")
     gaps = [(b - a).total_seconds() for a, b in zip(receipt_times, receipt_times[1:])]
-    max_gap = float(policy.get("max_gap_seconds", 50))
+    max_gap = policy["max_gap_seconds"]
     require(all(0 < gap <= max_gap for gap in gaps), "witness_gap_policy_failed")
     elapsed = (receipt_times[-1] - receipt_times[0]).total_seconds()
-    require(len(rows) >= int(policy.get("minimum_samples", 15)), "minimum_sample_count_not_met")
-    require(elapsed >= float(policy.get("minimum_elapsed_seconds", 600)), "minimum_elapsed_duration_not_met")
+    require(len(rows) >= policy["minimum_samples"], "minimum_sample_count_not_met")
+    require(elapsed >= policy["minimum_elapsed_seconds"], "minimum_elapsed_duration_not_met")
     now = datetime.now(timezone.utc)
-    freshness = float(policy.get("maximum_evidence_age_seconds", 3600))
+    freshness = policy["maximum_evidence_age_seconds"]
     require(0 <= (now - receipt_times[-1]).total_seconds() <= freshness, "evidence_stale_or_future")
     require(metadata.get("first_sequence") == rows[0].get("sequence"), "first_sequence_binding_failed")
     require(metadata.get("last_sequence") == rows[-1].get("sequence"), "last_sequence_binding_failed")
