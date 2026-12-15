@@ -227,6 +227,15 @@ def make_check_report(failed: str | None = None) -> list[dict[str, str]]:
     ]
 
 
+def report_provenance(bundle: Any) -> dict[str, str]:
+    evidence_digest = hashlib.sha256(canonical_json(bundle)).hexdigest()
+    verifier_digest = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    return {
+        "evidence_sha256": evidence_digest,
+        "verifier_source_sha256": verifier_digest,
+    }
+
+
 def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(isinstance(bundle, dict), "bundle_not_object")
     require(isinstance(trust, dict), "trust_not_object")
@@ -378,6 +387,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     return {
         "status": "PASS",
         "checks": make_check_report(),
+        **report_provenance(bundle),
         "authorizes_execution": False,
         "export_id": metadata.get("export_id"),
         "runtime_id": metadata.get("runtime_id"),
@@ -394,6 +404,7 @@ def main() -> int:
     parser.add_argument("--bundle", required=True, type=Path)
     parser.add_argument("--trust", required=True, type=Path)
     args = parser.parse_args()
+    bundle = None
     try:
         bundle = parse_json_bytes(args.bundle.read_bytes(), MAX_BUNDLE_BYTES)
         trust = parse_json_bytes(args.trust.read_bytes(), 64 * 1024)
@@ -404,6 +415,7 @@ def main() -> int:
         report = {
             "status": "FAIL",
             "checks": make_check_report(stage),
+            **(report_provenance(bundle) if bundle is not None else {}),
             "authorizes_execution": False,
             "error": code,
         }
