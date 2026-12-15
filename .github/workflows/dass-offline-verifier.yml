@@ -1,0 +1,34 @@
+name: DASS offline verifier validation
+
+on:
+  pull_request:
+    paths:
+      - "tools/dass_offline_verifier.py"
+      - "tests/test_dass_offline_verifier.py"
+      - ".github/workflows/dass-offline-verifier.yml"
+  push:
+    branches:
+      - "dass/offline-verifier-hardening"
+    paths:
+      - "tools/dass_offline_verifier.py"
+      - "tests/test_dass_offline_verifier.py"
+      - ".github/workflows/dass-offline-verifier.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  offline-verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install verifier dependency
+        run: python -m pip install --disable-pip-version-check cryptography
+      - name: Run offline verifier unit tests
+        run: python -m unittest discover -s tests -p "test_dass_offline_verifier.py" -v
