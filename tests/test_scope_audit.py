@@ -45,6 +45,50 @@ class ScopeAuditTests(unittest.TestCase):
             self.assertEqual(result["quarantined_imports"], ["service.py: legacy.worker"])
             self.assertEqual(result["status"], "fail")
 
+    def test_relative_import_into_quarantined_package_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            package = root / "service"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "main.py").write_text(
+                "from . import legacy_worker\n", encoding="utf-8"
+            )
+            (package / "legacy_worker.py").write_text("pass\n", encoding="utf-8")
+            scope = sample_scope(
+                active_roots=["service/main.py"],
+                quarantined_roots=["service/legacy_worker.py"],
+                required_paths=["service/main.py"],
+            )
+            result = measure(root, scope, ["service/main.py", "service/legacy_worker.py"])
+            self.assertEqual(
+                result["quarantined_imports"],
+                ["service/main.py: service.legacy_worker"],
+            )
+            self.assertEqual(result["status"], "fail")
+
+    def test_relative_import_above_package_root_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "service.py").write_text(
+                "from ..outside import run\n", encoding="utf-8"
+            )
+            result = measure(root, sample_scope(), ["service.py"])
+            self.assertEqual(len(result["parse_errors"]), 1)
+            self.assertIn("exceeds package root", result["parse_errors"][0])
+            self.assertEqual(result["status"], "fail")
+
+    def test_active_python_symlink_cannot_escape_audited_root(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
+            root = Path(tmp)
+            secret = Path(outside) / "outside.py"
+            secret.write_text("from legacy.worker import run\n", encoding="utf-8")
+            (root / "service.py").symlink_to(secret)
+            result = measure(root, sample_scope(), ["service.py"])
+            self.assertEqual(len(result["parse_errors"]), 1)
+            self.assertIn("escapes audited root", result["parse_errors"][0])
+            self.assertEqual(result["status"], "fail")
+
     def test_missing_required_path_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
