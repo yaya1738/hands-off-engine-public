@@ -219,6 +219,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     for field in binding_fields:
         require(metadata.get(field) == anchor.get(field), f"metadata_anchor_{field}_mismatch")
     require(metadata.get("runtime_id") == trust.get("runtime_id"), "runtime_id_not_pinned")
+    require(metadata.get("source_revision") == trust.get("source_revision"), "source_revision_not_pinned")
     require(metadata.get("policy_id") == policy.get("policy_id"), "policy_id_mismatch")
     require(anchor.get("interval_seconds") == policy.get("interval_seconds"), "cadence_mismatch")
     require(anchor.get("max_lateness_seconds") == policy.get("max_lateness_seconds"), "lateness_policy_mismatch")
