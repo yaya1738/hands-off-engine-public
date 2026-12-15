@@ -100,6 +100,7 @@ class OfflineVerifierTests(unittest.TestCase):
                 "anchor_id": self.anchor_id,
                 "observation_id": self.observation,
                 "policy_id": self.trust["policy"]["policy_id"],
+                "run_id": self.run_id,
                 "schedule_anchor": self.schedule,
                 "sequence": seq,
                 "sample_sha256": digest,
