@@ -37,6 +37,7 @@ class OfflineVerifierTests(unittest.TestCase):
         self.revision = "b" * 40
         self.schedule = (self.now - timedelta(seconds=680)).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.trust = {
+            "trust_protocol": "hands-off-engine.dass-witness.trust.v1",
             "export_key_id": "export-test-v1",
             "anchor_key_id": "witness-test-v1",
             "receipt_key_id": "receipt-test-v1",
@@ -294,5 +295,29 @@ class OfflineVerifierTests(unittest.TestCase):
         bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
         with self.assertRaisesRegex(VerificationError, "receipt_key_id_mismatch"):
             verify(bundle, self.trust)
-if __name__ == "__main__":
+
+    def test_trust_protocol_must_be_explicit_and_supported(self):
+        trust = copy.deepcopy(self.trust)
+        trust["trust_protocol"] = "unknown"
+        with self.assertRaisesRegex(VerificationError, "trust_protocol_mismatch"):
+            verify(self.bundle, trust)
+
+    def test_policy_rejects_boolean_interval(self):
+        trust = copy.deepcopy(self.trust)
+        trust["policy"]["interval_seconds"] = True
+        with self.assertRaisesRegex(VerificationError, "policy_interval_seconds_invalid"):
+            verify(self.bundle, trust)
+
+    def test_policy_rejects_fractional_maximum_gap(self):
+        trust = copy.deepcopy(self.trust)
+        trust["policy"]["max_gap_seconds"] = 50.5
+        with self.assertRaisesRegex(VerificationError, "policy_max_gap_seconds_invalid"):
+            verify(self.bundle, trust)
+
+    def test_policy_rejects_numeric_string_minimum_duration(self):
+        trust = copy.deepcopy(self.trust)
+        trust["policy"]["minimum_elapsed_seconds"] = "600"
+        with self.assertRaisesRegex(VerificationError, "policy_minimum_elapsed_seconds_invalid"):
+            verify(self.bundle, trust)
+\nif __name__ == "__main__":
     unittest.main()
