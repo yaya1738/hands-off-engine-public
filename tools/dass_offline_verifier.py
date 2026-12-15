@@ -89,9 +89,21 @@ def parse_json_bytes(raw: bytes, limit: int) -> Any:
         )
     except VerificationError:
         raise
-    except (UnicodeError, json.JSONDecodeError) as exc:
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
         raise VerificationError("invalid_json_or_utf8") from exc
     _validate_domain(value)
+    # Bound parser complexity independently of the raw byte limit.
+    stack = [(value, 0)]
+    nodes = 0
+    while stack:
+        item, depth = stack.pop()
+        nodes += 1
+        if depth > 64 or nodes > 200_000:
+            raise VerificationError("json_structure_limit_exceeded")
+        if isinstance(item, dict):
+            stack.extend((v, depth + 1) for v in item.values())
+        elif isinstance(item, list):
+            stack.extend((v, depth + 1) for v in item)
     return value
 
 
@@ -204,6 +216,9 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(metadata.get("policy_id") == policy.get("policy_id"), "policy_id_mismatch")
     require(anchor.get("interval_seconds") == policy.get("interval_seconds"), "cadence_mismatch")
     require(anchor.get("max_lateness_seconds") == policy.get("max_lateness_seconds"), "lateness_policy_mismatch")
+    schedule_origin = parse_timestamp(anchor.get("schedule_anchor"), "anchor_schedule")
+    interval_seconds = int(policy.get("interval_seconds"))
+    max_lateness_seconds = int(policy.get("max_lateness_seconds"))
 
     require(metadata.get("sample_count") == len(rows), "sample_count_mismatch")
     require(metadata.get("first_sequence") == 1, "first_sequence_invalid")
@@ -237,6 +252,14 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
             producer_key, row.get("producer_signature"),
             PRODUCER_DOMAIN + canonical_json(payload), f"producer_row_{index}"
         )
+        require(receipt.get("accepted") is True, f"row_{index}_receipt_not_accepted")
+        for field in ("policy_id", "observation_id", "run_id", "schedule_anchor"):
+            expected = metadata.get(field)
+            if field == "schedule_anchor":
+                expected = anchor.get(field)
+            elif field == "run_id":
+                expected = anchor.get(field)
+            require(receipt.get(field) == expected, f"row_{index}_receipt_{field}_mismatch")
         require(receipt.get("sample_sha256") == sample_digest, f"row_{index}_receipt_digest_mismatch")
         require(receipt.get("sample_id") == payload.get("sample_id"), f"row_{index}_receipt_sample_mismatch")
         require(receipt.get("sequence") == index, f"row_{index}_receipt_sequence_mismatch")
@@ -244,7 +267,11 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
             anchor_key, row.get("witness_signature"),
             RECEIPT_DOMAIN + canonical_json(receipt), f"receipt_row_{index}"
         )
-        receipt_times.append(parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness"))
+        witness_time = parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness")
+        due_time = schedule_origin + __import__("datetime").timedelta(seconds=index * interval_seconds)
+        lateness = (witness_time - due_time).total_seconds()
+        require(0 <= lateness <= max_lateness_seconds, f"row_{index}_schedule_lateness_policy_failed")
+        receipt_times.append(witness_time)
         previous = sample_digest
 
     require(metadata.get("head_sample_sha256") == previous, "head_digest_mismatch")
