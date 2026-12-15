@@ -342,7 +342,9 @@ class OfflineVerifierTests(unittest.TestCase):
         self.assertEqual([item["status"] for item in result["checks"]], ["PASS"] * 5)
         self.assertEqual(result["evidence_sha256"],
                          hashlib.sha256(canonical_json(self.bundle)).hexdigest())
-        self.assertRegex(result["verifier_source_sha256"], r"^[0-9a-f]{64}$")
+        verifier_path = Path(__file__).parents[1] / "tools" / "dass_offline_verifier.py"
+        self.assertEqual(result["verifier_source_sha256"],
+                         hashlib.sha256(verifier_path.read_bytes()).hexdigest())
         self.assertFalse(result["authorizes_execution"])
 
     def test_failure_report_preserves_inconclusive_later_stages(self):
