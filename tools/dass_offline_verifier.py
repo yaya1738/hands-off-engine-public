@@ -30,6 +30,11 @@ RECEIPT_DOMAIN = b"hands-off-engine:dass-witness:receipt:v2\n"
 MAX_SAFE_INTEGER = 2**53 - 1
 MAX_BUNDLE_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 10_000
+MAX_INTERVAL_SECONDS = 86_400
+MAX_LATENESS_SECONDS = 86_400
+MAX_GAP_SECONDS = 604_800
+MAX_MINIMUM_ELAPSED_SECONDS = 31_536_000
+MAX_EVIDENCE_AGE_SECONDS = 31_536_000
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
@@ -189,6 +194,8 @@ CHECK_STAGES = (
 
 
 def failed_stage(code: str) -> str:
+    if re.match(r"row_[0-9]+_receipt_", code) or code.startswith("metadata_anchor_"):
+        return "cryptographic_bindings"
     if code in ("input_too_large", "invalid_json_or_utf8", "duplicate_json_key",
                 "non_finite_number", "non_integer_number", "unsafe_integer",
                 "invalid_unicode_scalar", "json_structure_limit_exceeded"):
@@ -257,10 +264,19 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         "minimum_samples", "minimum_elapsed_seconds",
         "maximum_evidence_age_seconds",
     )
+    policy_maxima = {
+        "interval_seconds": MAX_INTERVAL_SECONDS,
+        "max_lateness_seconds": MAX_LATENESS_SECONDS,
+        "max_gap_seconds": MAX_GAP_SECONDS,
+        "minimum_samples": MAX_ROWS,
+        "minimum_elapsed_seconds": MAX_MINIMUM_ELAPSED_SECONDS,
+        "maximum_evidence_age_seconds": MAX_EVIDENCE_AGE_SECONDS,
+    }
     for field in integer_policy_fields:
         value = policy.get(field)
         require(type(value) is int, f"policy_{field}_invalid")
         require(value >= 0, f"policy_{field}_negative")
+        require(value <= policy_maxima[field], f"policy_{field}_out_of_bounds")
     require(policy["interval_seconds"] > 0, "policy_interval_seconds_invalid")
     require(policy["max_gap_seconds"] > 0, "policy_max_gap_seconds_invalid")
     require(policy["minimum_samples"] > 0, "policy_minimum_samples_invalid")
