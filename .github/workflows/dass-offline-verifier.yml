@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install verifier dependency
-        run: python -m pip install --disable-pip-version-check cryptography
+        run: python -m pip install --disable-pip-version-check "cryptography==51.0.1"
       - name: Run offline verifier unit tests
         run: python -m unittest discover -s tests -p "test_dass_offline_verifier.py" -v
       - name: Verify shared canonicalization and Ed25519 golden vector in Node.js
