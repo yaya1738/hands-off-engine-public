@@ -99,6 +99,7 @@ class OfflineVerifierTests(unittest.TestCase):
                 "anchor_id": self.anchor_id,
                 "observation_id": self.observation,
                 "policy_id": self.trust["policy"]["policy_id"],
+                "run_id": self.run_id,
                 "schedule_anchor": self.schedule,
                 "sequence": seq,
                 "sample_sha256": digest,
@@ -175,6 +176,31 @@ class OfflineVerifierTests(unittest.TestCase):
         bundle["rows"].pop(4)
         with self.assertRaises(VerificationError):
             verify(bundle, self.trust)
+
+    def test_unaccepted_witness_receipt_is_rejected(self):
+        bundle = copy.deepcopy(self.bundle)
+        row = bundle["rows"][0]
+        row["receipt"]["accepted"] = False
+        row["witness_signature"] = signed(self.anchor_key, RECEIPT_DOMAIN, row["receipt"])
+        bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "receipt_not_accepted"):
+            verify(bundle, self.trust)
+
+    def test_receipt_observation_binding_is_enforced(self):
+        bundle = copy.deepcopy(self.bundle)
+        row = bundle["rows"][0]
+        row["receipt"]["observation_id"] = "wrong-observation"
+        row["witness_signature"] = signed(self.anchor_key, RECEIPT_DOMAIN, row["receipt"])
+        bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "receipt_observation_id_mismatch"):
+            verify(bundle, self.trust)
+
+    def test_deeply_nested_json_is_rejected(self):
+        raw = (b"[" * 70) + b"0" + (b"]" * 70)
+        with self.assertRaises(VerificationError):
+            parse_json_bytes(raw, 1000)
 
 if __name__ == "__main__":
     unittest.main()
