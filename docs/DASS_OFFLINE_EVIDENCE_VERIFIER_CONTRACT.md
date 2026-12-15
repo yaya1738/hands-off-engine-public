@@ -27,7 +27,7 @@ Policy numeric fields must be actual JSON integers (booleans, numeric strings, a
 6. **Row integrity:** require contiguous sequence numbers beginning at one; ensure every row, payload, and witness receipt binds to the same runtime and anchor; recompute each sample digest; verify producer signatures and witness receipt signatures with their separately pinned public keys.
 7. **Chain integrity:** verify previous-sample digest linkage, sample identity, and no gaps, duplicates, or forks. Do not infer missing records from a final sequence number.
 8. **Temporal policy:** use witness receipt timestamps, not producer timestamps, to calculate elapsed duration and inter-receipt gaps. Enforce the pinned schedule, allowed lateness, maximum gap, minimum count, minimum elapsed duration, and freshness limits.
-9. **Result:** emit a machine-readable report with each check marked PASS, FAIL, or INCONCLUSIVE, plus the evidence digest and verifier version. Overall status is PASS only if every mandatory check passes.
+9. **Result:** emit a machine-readable report with staged checks for input hygiene, trust and policy, cryptographic bindings, row and chain integrity, and temporal qualification. Each check is PASS, FAIL, or INCONCLUSIVE; after a failure, later stages remain INCONCLUSIVE. Include the evidence digest and verifier version. Overall status is PASS only if every mandatory check passes.
 
 ## Fail-closed rules
 
