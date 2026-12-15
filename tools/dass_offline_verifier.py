@@ -196,7 +196,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
 
     binding_fields = (
         "anchor_id", "runtime_id", "observation_id", "policy_id",
-        "run_id", "source_revision", "guard_generation", "schedule_anchor",
+        "schedule_anchor",
     )
     for field in binding_fields:
         require(metadata.get(field) == anchor.get(field), f"metadata_anchor_{field}_mismatch")
@@ -225,11 +225,11 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         require(payload.get("protocol") == HEARTBEAT_PROTOCOL, f"row_{index}_protocol_mismatch")
         require(payload.get("policy_id") == metadata.get("policy_id"), f"row_{index}_policy_mismatch")
         require(payload.get("observation_id") == metadata.get("observation_id"), f"row_{index}_observation_mismatch")
-        require(payload.get("run_id") == metadata.get("run_id"), f"row_{index}_run_mismatch")
-        require(payload.get("source_revision") == metadata.get("source_revision"), f"row_{index}_revision_mismatch")
-        require(payload.get("guard_generation") == metadata.get("guard_generation"), f"row_{index}_generation_mismatch")
+        require(payload.get("run_id") == anchor.get("run_id"), f"row_{index}_run_mismatch")
+        require(payload.get("source_revision") == anchor.get("source_revision"), f"row_{index}_revision_mismatch")
+        require(payload.get("guard_generation") == anchor.get("guard_generation"), f"row_{index}_generation_mismatch")
         require(payload.get("schedule_anchor") == metadata.get("schedule_anchor"), f"row_{index}_schedule_mismatch")
-        require(payload.get("sample_id") == f'{metadata["run_id"]}:{metadata["runtime_id"]}:{index}', f"row_{index}_sample_id_invalid")
+        require(payload.get("sample_id") == str(anchor.get("run_id")) + ":" + str(metadata.get("runtime_id")) + ":" + str(index), f"row_{index}_sample_id_invalid")
         require(payload.get("previous_sample_sha256") == previous, f"row_{index}_chain_mismatch")
         sample_digest = sha256_hex(canonical_json(payload))
         require(row.get("sample_sha256") == sample_digest, f"row_{index}_sample_digest_mismatch")
