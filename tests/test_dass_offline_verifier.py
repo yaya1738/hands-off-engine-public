@@ -363,6 +363,7 @@ class OfflineVerifierTests(unittest.TestCase):
         self.assertEqual(failed_stage("row_4_chain_mismatch"), "row_and_chain_integrity")
         self.assertEqual(failed_stage("first_sequence_binding_failed"), "row_and_chain_integrity")
         self.assertEqual(failed_stage("evidence_stale_or_future"), "temporal_qualification")
+        self.assertEqual(failed_stage("receipt_key_id_missing"), "trust_and_policy")
 
 
     def test_cli_failure_emits_provenance_and_staged_checks(self):
