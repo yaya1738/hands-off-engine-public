@@ -306,6 +306,20 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(all(isinstance(v, str) for v in (export_key, anchor_key, producer_key, receipt_key)), "trust_keys_missing")
     receipt_key_id = trust.get("receipt_key_id")
     require(isinstance(receipt_key_id, str) and receipt_key_id, "receipt_key_id_missing")
+    require(
+        len({export_key_id, anchor_key_id, receipt_key_id}) == 3,
+        "trust_key_id_reuse",
+    )
+    decoded_public_keys = [
+        decode_key(export_key, "export"),
+        decode_key(anchor_key, "anchor"),
+        decode_key(producer_key, "producer"),
+        decode_key(receipt_key, "receipt"),
+    ]
+    require(
+        len(set(decoded_public_keys)) == len(decoded_public_keys),
+        "trust_public_key_reuse",
+    )
 
     verify_signature(
         export_key, signature, EXPORT_DOMAIN + canonical_json(metadata), "export"
