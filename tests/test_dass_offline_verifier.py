@@ -199,8 +199,34 @@ class OfflineVerifierTests(unittest.TestCase):
 
     def test_deeply_nested_json_is_rejected(self):
         raw = (b"[" * 70) + b"0" + (b"]" * 70)
-        with self.assertRaises(VerificationError):
+        with self.assertRaisesRegex(VerificationError, "json_structure_limit_exceeded"):
             parse_json_bytes(raw, 1000)
+
+    def test_extreme_json_nesting_fails_closed_without_recursion_error(self):
+        raw = (b"[" * 1500) + b"0" + (b"]" * 1500)
+        with self.assertRaises(VerificationError):
+            parse_json_bytes(raw, 10_000)
+
+    def test_json_node_limit_is_enforced(self):
+        raw = b"[" + (b"0," * 200_000) + b"0]"
+        with self.assertRaisesRegex(VerificationError, "json_structure_limit_exceeded"):
+            parse_json_bytes(raw, 1_000_000)
+
+    def test_runtime_identity_must_be_pinned_by_external_trust(self):
+        trust = copy.deepcopy(self.trust)
+        trust["runtime_id"] = "c" * 32
+        with self.assertRaisesRegex(VerificationError, "runtime_id_not_pinned"):
+            verify(self.bundle, trust)
+
+    def test_receipt_run_binding_is_enforced(self):
+        bundle = copy.deepcopy(self.bundle)
+        row = bundle["rows"][0]
+        row["receipt"]["run_id"] = "wrong-run"
+        row["witness_signature"] = signed(self.anchor_key, RECEIPT_DOMAIN, row["receipt"])
+        bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "receipt_run_id_mismatch"):
+            verify(bundle, self.trust)
 
 if __name__ == "__main__":
     unittest.main()
