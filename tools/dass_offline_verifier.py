@@ -214,7 +214,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
 
     binding_fields = (
         "anchor_id", "runtime_id", "observation_id", "policy_id",
-        "schedule_anchor",
+        "source_revision", "schedule_anchor",
     )
     for field in binding_fields:
         require(metadata.get(field) == anchor.get(field), f"metadata_anchor_{field}_mismatch")
