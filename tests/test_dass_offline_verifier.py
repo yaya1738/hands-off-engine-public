@@ -140,9 +140,6 @@ class OfflineVerifierTests(unittest.TestCase):
             "last_witness_timestamp": rows[-1]["receipt"]["witness_timestamp"],
             "head_sample_sha256": previous,
             "rows_sha256": __import__("hashlib").sha256(canonical_json(rows)).hexdigest(),
-            "run_id": self.run_id,
-            "source_revision": self.revision,
-            "guard_generation": 7,
         }
         return {"metadata": metadata, "rows": rows,
                 "signature": signed(self.export_key, EXPORT_DOMAIN, metadata)}
