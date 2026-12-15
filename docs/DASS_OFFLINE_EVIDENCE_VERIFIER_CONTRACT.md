@@ -1,6 +1,6 @@
 # DASS Offline Evidence Verifier Contract
 
-**Status:** implementation contract; not a DASS qualification or a claim that a verifier currently exists.
+**Status:** implemented experimental verifier contract; not a DASS qualification. The public verifier validates exported evidence against separately provisioned trust; it does not produce or independently witness runtime evidence.
 
 ## Purpose
 
