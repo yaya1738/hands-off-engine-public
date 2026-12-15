@@ -53,7 +53,7 @@ The implementation is incomplete until tests demonstrate rejection of:
 
 - Publish deterministic, non-sensitive golden vectors for canonical JSON, signatures, and digest calculations.
 - Run the same vectors in at least two independent implementations.
-- Pin verifier release/version and record its source revision in every report.
+- Pin verifier release/version and record the verifier source-file SHA-256 in every report.
 - The verifier must work with networking disabled and a clean environment.
 - A separate witness trust domain must retrieve/validate producer evidence. This offline verifier consumes the resulting signed export; it must not be presented as independent witness retrieval.
 
