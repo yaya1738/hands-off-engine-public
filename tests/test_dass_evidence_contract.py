@@ -10,6 +10,7 @@ def passing_summary():
         "observed_at": "2026-12-14T18:00:00+00:00",
         "measurement_status": "pass",
         "coverage_percent": 100.0,
+        "target_coverage_percent": 100.0,
         "counts": {
             "tracked_files": 20,
             "runtime_files": 5,
@@ -51,6 +52,27 @@ class EvidenceContractTests(unittest.TestCase):
         value = passing_summary()
         value["counts"]["quarantined_imports"] = 1
         self.assertTrue(any("contradicts aggregate counts" in e for e in validate_summary(value)))
+
+    def test_failed_summary_coverage_must_match_aggregate_counts(self):
+        value = passing_summary()
+        value["measurement_status"] = "fail"
+        value["counts"]["unclassified_operational_files"] = 5
+        value["gates"]["no_unclassified_operational_files"] = False
+        value["gates"]["target_coverage_met"] = False
+        value["coverage_percent"] = 100.0
+        errors = validate_summary(value)
+        self.assertTrue(any("coverage_percent contradicts aggregate counts" in e for e in errors))
+
+    def test_coverage_and_target_gate_are_derived_from_aggregate_counts(self):
+        value = passing_summary()
+        value["target_coverage_percent"] = 80.0
+        value["counts"]["unclassified_operational_files"] = 1
+        value["gates"]["no_unclassified_operational_files"] = False
+        value["gates"]["target_coverage_met"] = True
+        value["coverage_percent"] = 100.0
+        errors = validate_summary(value)
+        self.assertTrue(any("coverage_percent contradicts aggregate counts" in e for e in errors))
+        self.assertTrue(any("target_coverage_met contradicts aggregate counts" in e for e in errors))
 
     def test_passing_status_cannot_have_failed_gate(self):
         value = passing_summary()
