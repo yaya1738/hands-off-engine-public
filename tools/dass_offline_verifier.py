@@ -210,8 +210,6 @@ def failed_stage(code: str) -> str:
         "cadence_mismatch", "lateness_policy_mismatch", "witness_key_id_missing",
     ):
         return "trust_and_policy"
-    # Classify specific anchor/snapshot chronology errors before the broad
-    # anchor_* cryptographic family so reports identify the failed gate.
     if code.endswith("_accepted_at_proximity_failed") or "schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_", "anchor_witness_created_at_", "metadata_snapshot_", "anchor_created_", "snapshot_")):
         return "temporal_qualification"
     if code.startswith(("export_", "anchor_", "producer_row_", "receipt_row_")) or code in (
@@ -356,6 +354,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
 
     previous = "0" * 64
     receipt_times: list[datetime] = []
+    accepted_times: list[datetime] = []
     schedule_start = parse_timestamp(metadata.get("schedule_anchor"), "schedule_anchor")
     interval = policy["interval_seconds"]
     max_lateness = policy["max_lateness_seconds"]
@@ -413,6 +412,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         witnessed_at = parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness", allow_fraction=True)
         accepted_at = parse_timestamp(row.get("accepted_at"), f"row_{index}_accepted_at", allow_fraction=True, allow_offset=True)
         require(abs((accepted_at - witnessed_at).total_seconds()) <= 120, f"row_{index}_accepted_at_proximity_failed")
+        accepted_times.append(accepted_at)
         require(row.get("sample_id") == payload.get("sample_id"), f"row_{index}_sample_id_mismatch")
         require(row.get("previous_sample_sha256") == previous, f"row_{index}_previous_digest_mismatch")
         try:
@@ -436,6 +436,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     require(anchor_created_at < receipt_times[0], "anchor_created_after_first_receipt")
     require(snapshot_at >= receipt_times[-1], "snapshot_before_last_witness")
+    require(snapshot_at >= max(accepted_times), "snapshot_before_last_accepted_at")
     freshness = policy["maximum_evidence_age_seconds"]
     require(-120 <= (now - snapshot_at).total_seconds() <= freshness, "snapshot_stale_or_future")
     require(0 <= (now - receipt_times[-1]).total_seconds() <= freshness, "evidence_stale_or_future")
