@@ -47,6 +47,7 @@ class OfflineVerifierTests(unittest.TestCase):
             "export_key_id": "export-test-v1",
             "witness_key_id": "witness-test-v1",
             "runtime_id": self.runtime,
+            "source_revision": self.revision,
             "keys": {
                 "export": public_b64(self.export_key),
                 "witness": public_b64(self.witness_key),
@@ -145,7 +146,6 @@ class OfflineVerifierTests(unittest.TestCase):
             "snapshot_id": "snapshot-test-1",
             "snapshot_at": self.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "runtime_id": self.runtime,
-            "source_revision": self.revision,
             "observation_id": self.observation,
             "policy_id": self.trust["policy"]["policy_id"],
             "schedule_anchor": self.schedule,
