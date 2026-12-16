@@ -81,6 +81,16 @@ def _inside_root(root: Path, candidate: Path) -> Path:
     return resolved
 
 
+
+
+def _required_path_missing(root: Path, relative_path: str) -> bool:
+    """Treat missing, broken, looping, or escaping required paths as absent."""
+    try:
+        _inside_root(root, root / relative_path)
+    except (OSError, ValueError, RuntimeError):
+        return True
+    return False
+
 def _imports(root: Path, relative_path: str) -> tuple[list[str], str | None]:
     try:
         source_path = _inside_root(root, root / relative_path)
@@ -141,7 +151,7 @@ def measure(root: Path, scope: dict, paths: Iterable[str]) -> dict:
     operational_unknown = [
         path for path in unclassified if path.lower().endswith(OPERATIONAL_SUFFIXES)
     ]
-    missing = [path for path in scope.get("required_paths", []) if not (root / path).exists()]
+    missing = [path for path in scope.get("required_paths", []) if _required_path_missing(root, path)]
     import_hits: list[str] = []
     parse_errors: list[str] = []
     for path in active:
