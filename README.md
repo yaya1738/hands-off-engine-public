@@ -44,8 +44,8 @@ security, or production readiness.
 
 ## Privacy-minimized DASS evidence
 
-`tools/dass_evidence_contract.py` validates a deliberately narrow JSON summary
-for DASS static-measurement evidence. The contract accepts only:
+`tools/dass_evidence_contract.py` validates schema-version 2 of a deliberately
+narrow JSON summary for DASS static-measurement evidence. The contract accepts only:
 - aggregate file counts;
 - aggregate gate outcomes;
 - coverage recomputed from aggregate runtime and unclassified counts;
