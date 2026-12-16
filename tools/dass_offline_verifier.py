@@ -331,6 +331,11 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require_integer(anchor.get("guard_generation"), "anchor_guard_generation_invalid")
     require(anchor.get("guard_generation") >= 0, "anchor_guard_generation_negative")
     require(anchor.get("witness_key_id") == witness_key_id, "anchor_signing_key_id_mismatch")
+    require(
+        isinstance(anchor.get("run_id"), str)
+        and re.fullmatch(r"[1-9][0-9]*", anchor["run_id"]) is not None,
+        "anchor_run_id_invalid",
+    )
 
     require(set(anchor) == {"protocol", "anchor_id", "runtime_id", "observation_id", "policy_id", "run_id", "source_revision", "guard_generation", "schedule_anchor", "interval_seconds", "max_lateness_seconds", "witness_created_at", "witness_key_id"}, "anchor_field_set_invalid")
     anchor_created_at = parse_timestamp(anchor.get("witness_created_at"), "anchor_witness_created_at")
