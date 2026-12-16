@@ -173,7 +173,8 @@ def parse_timestamp(value: Any, label: str, *, allow_fraction: bool = False, all
     if not isinstance(value, str) or not re.fullmatch(pattern, value):
         raise VerificationError(f"{label}_timestamp_invalid")
     try:
-        return datetime.fromisoformat(value[:-1] + "+00:00")
+        normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+        return datetime.fromisoformat(normalized)
     except ValueError as exc:
         raise VerificationError(f"{label}_timestamp_invalid") from exc
 
@@ -198,7 +199,7 @@ CHECK_STAGES = (
 
 
 def failed_stage(code: str) -> str:
-    if re.match(r"row_[0-9]+_receipt_", code) or code.startswith("metadata_anchor_"):
+    if re.match(r"row_[0-9]+_receipt_", code) or code.startswith("metadata_anchor_") or code.endswith("_witness_record_id_mismatch"):
         return "cryptographic_bindings"
     if code in ("input_too_large", "invalid_json_or_utf8", "duplicate_json_key",
                 "non_finite_number", "non_integer_number", "unsafe_integer",
