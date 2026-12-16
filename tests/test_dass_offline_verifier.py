@@ -374,6 +374,21 @@ class OfflineVerifierTests(unittest.TestCase):
             verify(self.bundle, trust)
 
 
+    def test_policy_id_must_be_explicit_in_external_trust(self):
+        trust = copy.deepcopy(self.trust)
+        del trust["policy"]["policy_id"]
+        with self.assertRaisesRegex(VerificationError, "policy_id_missing"):
+            verify(self.bundle, trust)
+
+    def test_export_and_witness_key_ids_must_be_explicit(self):
+        for field, code in (("export_key_id", "export_key_id_missing"),
+                            ("witness_key_id", "witness_key_id_missing")):
+            with self.subTest(field=field):
+                trust = copy.deepcopy(self.trust)
+                trust[field] = ""
+                with self.assertRaisesRegex(VerificationError, code):
+                    verify(self.bundle, trust)
+
     def test_trust_protocol_must_be_explicit_and_supported(self):
         trust = copy.deepcopy(self.trust)
         trust["trust_protocol"] = "unknown"
