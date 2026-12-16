@@ -166,10 +166,10 @@ def verify_signature(public_key_b64: Any, signature_b64: Any, message: bytes, la
         raise VerificationError(f"{label}_signature_invalid") from exc
 
 
-def parse_timestamp(value: Any, label: str, *, allow_fraction: bool = False) -> datetime:
-    pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
-    if allow_fraction:
-        pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6})?Z"
+def parse_timestamp(value: Any, label: str, *, allow_fraction: bool = False, allow_offset: bool = False) -> datetime:
+    zone = r"(?:Z|[+-][0-9]{2}:[0-9]{2})" if allow_offset else "Z"
+    fraction = r"(?:\\.[0-9]{1,6})?" if allow_fraction else ""
+    pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}" + fraction + zone
     if not isinstance(value, str) or not re.fullmatch(pattern, value):
         raise VerificationError(f"{label}_timestamp_invalid")
     try:
@@ -323,7 +323,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         ANCHOR_DOMAIN + canonical_json(anchor), "anchor"
     )
     require(anchor.get("protocol") == ANCHOR_PROTOCOL, "anchor_protocol_mismatch")
-    require(anchor.get("witness_key_id") == anchor_key_id, "anchor_signing_key_id_mismatch")
+    require(anchor.get("witness_key_id") == witness_key_id, "anchor_signing_key_id_mismatch")
 
     require(set(anchor) == {"protocol", "anchor_id", "runtime_id", "observation_id", "policy_id", "run_id", "source_revision", "guard_generation", "schedule_anchor", "interval_seconds", "max_lateness_seconds", "witness_created_at", "witness_key_id"}, "anchor_field_set_invalid")
     binding_fields = ("anchor_id", "runtime_id", "observation_id", "policy_id", "schedule_anchor")
@@ -359,8 +359,9 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         require_integer(row.get("sequence"), f"row_{index}_sequence_invalid")
         require_integer(payload.get("sequence"), f"row_{index}_payload_sequence_invalid")
         require(row.get("sequence") == index and payload.get("sequence") == index, f"row_{index}_sequence_invalid")
-        for field in ("runtime_id", "anchor_id"):
+        for field in ("runtime_id", "anchor_id", "observation_id", "policy_id", "schedule_anchor"):
             require(row.get(field) == metadata.get(field), f"row_{index}_{field}_mismatch")
+        for field in ("runtime_id", "anchor_id"):
             require(payload.get(field) == metadata.get(field), f"row_{index}_payload_{field}_mismatch")
             require(receipt.get(field) == metadata.get(field), f"row_{index}_receipt_{field}_mismatch")
         require(payload.get("protocol") == HEARTBEAT_PROTOCOL, f"row_{index}_protocol_mismatch")
@@ -397,7 +398,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
             RECEIPT_DOMAIN + canonical_json(receipt), f"receipt_row_{index}"
         )
         witnessed_at = parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness", allow_fraction=True)
-        accepted_at = parse_timestamp(row.get("accepted_at"), f"row_{index}_accepted_at", allow_fraction=True)
+        accepted_at = parse_timestamp(row.get("accepted_at"), f"row_{index}_accepted_at", allow_fraction=True, allow_offset=True)
         require(abs((accepted_at - witnessed_at).total_seconds()) <= 120, f"row_{index}_accepted_at_proximity_failed")
         require(row.get("sample_id") == payload.get("sample_id"), f"row_{index}_sample_id_mismatch")
         require(row.get("previous_sample_sha256") == previous, f"row_{index}_previous_digest_mismatch")
