@@ -423,6 +423,50 @@ class OfflineVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "source_revision_not_pinned"):
             verify(bundle, self.trust)
 
+    def test_snapshot_must_not_precede_latest_database_acceptance_time(self):
+        bundle = copy.deepcopy(self.bundle)
+        latest = bundle["rows"][-1]
+        latest["accepted_at"] = (self.now - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["metadata"]["snapshot_at"] = (self.now - timedelta(seconds=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(canonical_json(bundle["rows"])).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "snapshot_before_last_accepted_at"
+        ):
+            verify(bundle, self.trust)
+
+    def test_snapshot_must_follow_maximum_acceptance_time_not_just_last_row(self):
+        bundle = copy.deepcopy(self.bundle)
+        penultimate = bundle["rows"][-2]
+        latest = bundle["rows"][-1]
+        penultimate_witness = parse_timestamp(
+            penultimate["receipt"]["witness_timestamp"], "penultimate"
+        )
+        latest_witness = parse_timestamp(
+            latest["receipt"]["witness_timestamp"], "latest"
+        )
+        penultimate["accepted_at"] = (
+            penultimate_witness + timedelta(seconds=120)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        latest["accepted_at"] = (
+            latest_witness - timedelta(seconds=120)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["metadata"]["snapshot_at"] = (
+            latest_witness + timedelta(seconds=1)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "snapshot_before_last_accepted_at"
+        ):
+            verify(bundle, self.trust)
+
     def test_timestamp_requires_canonical_utc_seconds(self):
         for value in (
             "2026-12-15 05:10:14Z",
