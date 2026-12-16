@@ -620,7 +620,10 @@ class OfflineVerifierTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             bundle_path = Path(directory) / "bundle.json"
             trust_path = Path(directory) / "trust.json"
-            serialized_bundle = canonical_json(self.bundle)
+            serialized_bundle = json.dumps(
+                self.bundle, indent=2, ensure_ascii=False
+            ).encode("utf-8")
+            self.assertNotEqual(serialized_bundle, canonical_json(self.bundle))
             bundle_path.write_bytes(serialized_bundle)
             trust_path.write_bytes(canonical_json(self.trust))
             output = io.StringIO()
@@ -631,8 +634,11 @@ class OfflineVerifierTests(unittest.TestCase):
             report = json.loads(output.getvalue())
             self.assertEqual(exit_code, 0)
             self.assertEqual(report["status"], "PASS")
-            self.assertEqual(report["evidence_sha256"],
-                             hashlib.sha256(serialized_bundle).hexdigest())
+            self.assertEqual(bundle_path.read_bytes(), serialized_bundle)
+            self.assertEqual(
+                report["evidence_sha256"],
+                hashlib.sha256(canonical_json(self.bundle)).hexdigest(),
+            )
             self.assertFalse(report["authorizes_execution"])
 
     def test_cli_failure_emits_provenance_and_staged_checks(self):
