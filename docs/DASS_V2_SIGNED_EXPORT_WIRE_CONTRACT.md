@@ -1,6 +1,6 @@
 # DASS v2 signed-export wire contract
 
-**Status:** compatibility target; the public verifier does not yet implement this contract.
+**Status:** implemented by the public offline verifier; byte-for-byte interoperability with the private v2 exporter remains unproven.
 
 This document records the existing private exporter shape. It is not permission to alter signed objects after signing, and it does not claim that any synthetic fixture is real witness evidence.
 
@@ -10,10 +10,10 @@ There are exactly three independently provisioned Ed25519 public keys:
 
 | Role | Signed object | Domain separator |
 |---|---|---|
-| Producer | Each heartbeat payload | `hands-off-engine:dass-witness:producer:v2\n` |
-| Witness | Schedule anchor | `hands-off-engine:dass-witness:schedule-anchor:v2\n` |
-| Witness | Each receipt | `hands-off-engine:dass-witness:receipt:v2\n` |
-| Export | Export metadata | `hands-off-engine:dass-witness:export:v1\n` |
+| Producer | Each heartbeat payload | `hands-off-engine:dass-witness:producer:v2\\n` |
+| Witness | Schedule anchor | `hands-off-engine:dass-witness:schedule-anchor:v2\\n` |
+| Witness | Each receipt | `hands-off-engine:dass-witness:receipt:v2\\n` |
+| Export | Export metadata | `hands-off-engine:dass-witness:export:v1\\n` |
 
 The witness uses one key identity for both anchor and receipt signatures. Domain separation prevents cross-protocol signature reuse; it does not create a fourth signer role. Trust configuration pins producer, witness, and export public keys separately. The expected witness key ID is checked against both the anchor's `witness_key_id` and export metadata's `anchor_key_id`.
 
