@@ -210,13 +210,15 @@ def failed_stage(code: str) -> str:
         "cadence_mismatch", "lateness_policy_mismatch", "witness_key_id_missing",
     ):
         return "trust_and_policy"
+    # Classify specific anchor/snapshot chronology errors before the broad
+    # anchor_* cryptographic family so reports identify the failed gate.
+    if code.endswith("_accepted_at_proximity_failed") or "schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_", "anchor_witness_created_at_", "metadata_snapshot_", "anchor_created_", "snapshot_")):
+        return "temporal_qualification"
     if code.startswith(("export_", "anchor_", "producer_row_", "receipt_row_")) or code in (
         "rows_digest_mismatch", "anchor_digest_mismatch",
         "export_key_id_mismatch", "witness_key_id_mismatch",
     ):
         return "cryptographic_bindings"
-    if code.endswith("_accepted_at_proximity_failed") or "schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_", "anchor_witness_created_at_", "metadata_snapshot_", "anchor_created_", "snapshot_")):
-        return "temporal_qualification"
     if code.startswith("row_") or code in (
         "sample_count_mismatch", "first_sequence_invalid", "last_sequence_invalid",
         "first_sequence_policy_mismatch", "first_sequence_binding_failed",

@@ -571,6 +571,11 @@ class OfflineVerifierTests(unittest.TestCase):
             "row_2_schedule_lateness_failed": "temporal_qualification",
             "row_2_chain_mismatch": "row_and_chain_integrity",
             "policy_interval_seconds_out_of_bounds": "trust_and_policy",
+            "anchor_witness_created_at_timestamp_invalid": "temporal_qualification",
+            "anchor_created_after_first_receipt": "temporal_qualification",
+            "metadata_snapshot_timestamp_invalid": "temporal_qualification",
+            "snapshot_before_last_witness": "temporal_qualification",
+            "snapshot_stale_or_future": "temporal_qualification",
         }
         for code, expected in cases.items():
             with self.subTest(code=code):
