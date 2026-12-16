@@ -38,6 +38,16 @@ class EvidenceContractTests(unittest.TestCase):
     def test_valid_minimized_summary_passes(self):
         self.assertEqual(validate_summary(passing_summary()), [])
 
+    def test_aggregate_category_counts_cannot_exceed_tracked_files(self):
+        value = passing_summary()
+        value["counts"]["tracked_files"] = 19
+        self.assertTrue(any("exceed tracked_files" in e for e in validate_summary(value)))
+
+    def test_duplicate_json_keys_are_rejected_by_cli_parser(self):
+        from tools.dass_evidence_contract import _reject_duplicate_keys
+        with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
+            _reject_duplicate_keys([("execution_authorized", False), ("execution_authorized", True)])
+
     def test_raw_paths_are_rejected_as_unknown_fields(self):
         value = passing_summary()
         value["unclassified_paths"] = ["private/internal/path.py"]
