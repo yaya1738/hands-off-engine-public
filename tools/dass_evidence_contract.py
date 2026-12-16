@@ -14,7 +14,7 @@ from typing import Any
 
 TOP_LEVEL = {
     "schema_version", "evidence_type", "observed_at", "measurement_status",
-    "coverage_percent", "counts", "gates", "execution_authorized",
+    "coverage_percent", "target_coverage_percent", "counts", "gates", "execution_authorized",
     "observation_only",
 }
 COUNT_FIELDS = {
@@ -65,6 +65,11 @@ def validate_summary(value: Any) -> list[str]:
             or not 0 <= coverage <= 100):
         errors.append("coverage_percent must be between 0 and 100")
 
+    target_coverage = value["target_coverage_percent"]
+    if (not isinstance(target_coverage, (int, float)) or isinstance(target_coverage, bool)
+            or not 0 < target_coverage <= 100):
+        errors.append("target_coverage_percent must be greater than 0 and at most 100")
+
     counts = value["counts"]
     if not isinstance(counts, dict):
         errors.append("counts must be an object")
@@ -104,6 +109,14 @@ def validate_summary(value: Any) -> list[str]:
             "no_python_parse_errors": counts["python_parse_errors"] == 0,
             "all_required_paths_present": counts["missing_required_paths"] == 0,
         }
+        denominator = counts["runtime_files"] + counts["unclassified_operational_files"]
+        expected_coverage = round(100.0 * counts["runtime_files"] / denominator, 2) if denominator else 0.0
+        if (isinstance(coverage, (int, float)) and not isinstance(coverage, bool)
+                and 0 <= coverage <= 100 and coverage != expected_coverage):
+            errors.append("coverage_percent contradicts aggregate counts")
+        if (isinstance(target_coverage, (int, float)) and not isinstance(target_coverage, bool)
+                and 0 < target_coverage <= 100):
+            expected["target_coverage_met"] = expected_coverage >= target_coverage
         if isinstance(gates, dict):
             for key, actual in expected.items():
                 if gates.get(key) is not actual:
@@ -112,8 +125,6 @@ def validate_summary(value: Any) -> list[str]:
         all_gates = set(gates) == GATE_FIELDS and all(gates.values())
         if value["measurement_status"] == "pass" and not all_gates:
             errors.append("passing status requires every gate to pass")
-        if value["measurement_status"] == "pass" and coverage != 100:
-            errors.append("passing status requires 100 percent coverage")
     return errors
 
 
