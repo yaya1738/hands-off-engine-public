@@ -352,8 +352,10 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(metadata.get("last_sequence") == len(rows), "last_sequence_invalid")
     require(metadata.get("first_sequence") == policy.get("first_sequence", 1), "first_sequence_policy_mismatch")
 
+    snapshot_at = parse_timestamp(metadata.get("snapshot_at"), "metadata_snapshot", allow_fraction=True, allow_offset=True)
     previous = "0" * 64
     receipt_times: list[datetime] = []
+    accepted_times: list[datetime] = []
     schedule_start = parse_timestamp(metadata.get("schedule_anchor"), "schedule_anchor")
     interval = policy["interval_seconds"]
     max_lateness = policy["max_lateness_seconds"]
@@ -411,6 +413,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         witnessed_at = parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness", allow_fraction=True)
         accepted_at = parse_timestamp(row.get("accepted_at"), f"row_{index}_accepted_at", allow_fraction=True, allow_offset=True)
         require(abs((accepted_at - witnessed_at).total_seconds()) <= 120, f"row_{index}_accepted_at_proximity_failed")
+        accepted_times.append(accepted_at)
         require(row.get("sample_id") == payload.get("sample_id"), f"row_{index}_sample_id_mismatch")
         require(row.get("previous_sample_sha256") == previous, f"row_{index}_previous_digest_mismatch")
         try:
@@ -422,6 +425,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         receipt_times.append(witnessed_at)
         previous = sample_digest
 
+    require(snapshot_at >= accepted_times[-1], "snapshot_before_last_accepted_at")
     require(metadata.get("head_sample_sha256") == previous, "head_digest_mismatch")
     require(metadata.get("first_witness_timestamp") == rows[0]["receipt"].get("witness_timestamp"), "first_witness_timestamp_mismatch")
     require(metadata.get("last_witness_timestamp") == rows[-1]["receipt"].get("witness_timestamp"), "last_witness_timestamp_mismatch")
