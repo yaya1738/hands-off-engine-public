@@ -1,6 +1,6 @@
 # DASS v2 signed-export wire contract
 
-**Status:** compatibility target; the public verifier does not yet implement this contract.
+**Status:** implemented by the public offline verifier; byte-for-byte interoperability with the private v2 exporter remains unproven.
 
 This document records the existing private exporter shape. It is not permission to alter signed objects after signing, and it does not claim that any synthetic fixture is real witness evidence.
 

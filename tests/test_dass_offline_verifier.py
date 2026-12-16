@@ -33,9 +33,8 @@ def signed(key, domain, value):
 class OfflineVerifierTests(unittest.TestCase):
     def setUp(self):
         self.export_key = Ed25519PrivateKey.generate()
-        self.anchor_key = Ed25519PrivateKey.generate()
+        self.witness_key = Ed25519PrivateKey.generate()
         self.producer_key = Ed25519PrivateKey.generate()
-        self.receipt_key = Ed25519PrivateKey.generate()
         self.now = datetime.now(timezone.utc).replace(microsecond=0)
         self.runtime = "a" * 32
         self.anchor_id = "11111111-1111-4111-8111-111111111111"
@@ -46,16 +45,13 @@ class OfflineVerifierTests(unittest.TestCase):
         self.trust = {
             "trust_protocol": "hands-off-engine.dass-witness.trust.v1",
             "export_key_id": "export-test-v1",
-            "anchor_key_id": "witness-test-v1",
-            "producer_key_id": "producer-test-v1",
-            "receipt_key_id": "receipt-test-v1",
+            "witness_key_id": "witness-test-v1",
             "runtime_id": self.runtime,
             "source_revision": self.revision,
             "keys": {
                 "export": public_b64(self.export_key),
-                "anchor": public_b64(self.anchor_key),
+                "witness": public_b64(self.witness_key),
                 "producer": public_b64(self.producer_key),
-                "receipt": public_b64(self.receipt_key),
             },
             "policy": {
                 "policy_id": "dass-witness-policy-45s-v1",
@@ -85,7 +81,7 @@ class OfflineVerifierTests(unittest.TestCase):
             "witness_created_at": self.schedule,
             "witness_key_id": "witness-test-v1",
         }
-        anchor_signature = signed(self.anchor_key, ANCHOR_DOMAIN, anchor)
+        anchor_signature = signed(self.witness_key, ANCHOR_DOMAIN, anchor)
         rows = []
         previous = "0" * 64
         for seq in range(1, 16):
@@ -93,7 +89,6 @@ class OfflineVerifierTests(unittest.TestCase):
             timestamp = observed.strftime("%Y-%m-%dT%H:%M:%SZ")
             payload = {
                 "protocol": "hands-off-engine.dass-witness.heartbeat.v2",
-                "producer_key_id": self.trust["producer_key_id"],
                 "anchor_id": self.anchor_id,
                 "observation_id": self.observation,
                 "policy_id": self.trust["policy"]["policy_id"],
@@ -113,32 +108,36 @@ class OfflineVerifierTests(unittest.TestCase):
                 "anchor_id": self.anchor_id,
                 "observation_id": self.observation,
                 "policy_id": self.trust["policy"]["policy_id"],
-                "run_id": self.run_id,
                 "schedule_anchor": self.schedule,
                 "sequence": seq,
                 "sample_sha256": digest,
                 "sample_id": payload["sample_id"],
                 "runtime_id": self.runtime,
                 "witness_record_id": f"record-{seq}",
-                "witness_key_id": "receipt-test-v1",
                 "witness_timestamp": timestamp,
             }
             rows.append({
+                "id": f"record-{seq}",
                 "runtime_id": self.runtime,
                 "sequence": seq,
+                "sample_id": payload["sample_id"],
+                "sample_sha256": digest,
+                "previous_sample_sha256": payload["previous_sample_sha256"],
+                "accepted_at": timestamp,
+                "observation_id": self.observation,
+                "policy_id": self.trust["policy"]["policy_id"],
+                "schedule_anchor": self.schedule,
                 "anchor_id": self.anchor_id,
                 "payload": payload,
-                "sample_sha256": digest,
                 "producer_signature": signed(self.producer_key, PRODUCER_DOMAIN, payload),
                 "receipt": receipt,
-                "witness_signature": signed(self.receipt_key, RECEIPT_DOMAIN, receipt),
+                "witness_signature": signed(self.witness_key, RECEIPT_DOMAIN, receipt),
             })
             previous = digest
         metadata = {
             "export_protocol": "hands-off-engine.dass-witness.export.v1",
             "export_id": "export-test-1",
             "export_key_id": "export-test-v1",
-            "producer_key_id": self.trust["producer_key_id"],
             "anchor_id": self.anchor_id,
             "anchor_envelope": anchor,
             "anchor_signature": anchor_signature,
@@ -147,7 +146,6 @@ class OfflineVerifierTests(unittest.TestCase):
             "snapshot_id": "snapshot-test-1",
             "snapshot_at": self.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "runtime_id": self.runtime,
-            "source_revision": self.revision,
             "observation_id": self.observation,
             "policy_id": self.trust["policy"]["policy_id"],
             "schedule_anchor": self.schedule,
@@ -168,6 +166,32 @@ class OfflineVerifierTests(unittest.TestCase):
         self.assertFalse(result["authorizes_execution"])
         self.assertEqual(result["sample_count"], 15)
 
+    def test_guard_generation_must_be_a_nonnegative_integer_in_anchor_and_payload(self):
+        bundle = copy.deepcopy(self.bundle)
+        anchor = bundle["metadata"]["anchor_envelope"]
+        anchor["guard_generation"] = True
+        bundle["metadata"]["anchor_signature"] = signed(
+            self.witness_key, ANCHOR_DOMAIN, anchor
+        )
+        bundle["metadata"]["anchor_sha256"] = hashlib.sha256(
+            canonical_json(anchor)
+        ).hexdigest()
+        for row in bundle["rows"]:
+            row["payload"]["guard_generation"] = True
+            row["producer_signature"] = signed(
+                self.producer_key, PRODUCER_DOMAIN, row["payload"]
+            )
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "anchor_guard_generation_invalid"
+        ):
+            verify(bundle, self.trust)
+
     def test_mutated_payload_is_rejected(self):
         bundle = copy.deepcopy(self.bundle)
         bundle["rows"][3]["payload"]["guard_generation"] = 8
@@ -182,38 +206,8 @@ class OfflineVerifierTests(unittest.TestCase):
 
     def test_trust_rejects_reused_signing_key_material(self):
         trust = copy.deepcopy(self.trust)
-        trust["keys"]["receipt"] = trust["keys"]["producer"]
+        trust["keys"]["witness"] = trust["keys"]["producer"]
         with self.assertRaisesRegex(VerificationError, "trust_public_key_reuse"):
-            verify(self.bundle, trust)
-
-    def test_trust_rejects_reused_signing_key_ids(self):
-        trust = copy.deepcopy(self.trust)
-        trust["receipt_key_id"] = trust["anchor_key_id"]
-        with self.assertRaisesRegex(VerificationError, "trust_key_id_reuse"):
-            verify(self.bundle, trust)
-
-    def test_producer_key_id_is_required_in_external_trust(self):
-        trust = copy.deepcopy(self.trust)
-        del trust["producer_key_id"]
-        with self.assertRaisesRegex(VerificationError, "producer_key_id_missing"):
-            verify(self.bundle, trust)
-
-    def test_producer_key_id_is_bound_to_signed_payload(self):
-        bundle = copy.deepcopy(self.bundle)
-        bundle["rows"][0]["payload"]["producer_key_id"] = "substituted-producer"
-        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
-            canonical_json(bundle["rows"])
-        ).hexdigest()
-        bundle["signature"] = signed(
-            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
-        )
-        with self.assertRaisesRegex(VerificationError, "producer_row_1_key_id_mismatch"):
-            verify(bundle, self.trust)
-
-    def test_producer_key_id_cannot_reuse_another_signer_id(self):
-        trust = copy.deepcopy(self.trust)
-        trust["producer_key_id"] = trust["receipt_key_id"]
-        with self.assertRaisesRegex(VerificationError, "trust_key_id_reuse"):
             verify(self.bundle, trust)
 
     def test_duplicate_json_keys_are_rejected(self):
@@ -262,7 +256,7 @@ class OfflineVerifierTests(unittest.TestCase):
         )
         row["receipt"]["sample_sha256"] = digest
         row["witness_signature"] = signed(
-            self.receipt_key, RECEIPT_DOMAIN, row["receipt"]
+            self.witness_key, RECEIPT_DOMAIN, row["receipt"]
         )
         bundle["metadata"]["rows_sha256"] = hashlib.sha256(
             canonical_json(bundle["rows"])
@@ -280,7 +274,7 @@ class OfflineVerifierTests(unittest.TestCase):
         row = bundle["rows"][0]
         row["receipt"]["sequence"] = True
         row["witness_signature"] = signed(
-            self.receipt_key, RECEIPT_DOMAIN, row["receipt"]
+            self.witness_key, RECEIPT_DOMAIN, row["receipt"]
         )
         bundle["metadata"]["rows_sha256"] = hashlib.sha256(
             canonical_json(bundle["rows"])
@@ -297,7 +291,7 @@ class OfflineVerifierTests(unittest.TestCase):
         bundle = copy.deepcopy(self.bundle)
         row = bundle["rows"][0]
         row["receipt"]["accepted"] = False
-        row["witness_signature"] = signed(self.receipt_key, RECEIPT_DOMAIN, row["receipt"])
+        row["witness_signature"] = signed(self.witness_key, RECEIPT_DOMAIN, row["receipt"])
         bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
         bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
         with self.assertRaisesRegex(VerificationError, "receipt_not_accepted"):
@@ -309,7 +303,7 @@ class OfflineVerifierTests(unittest.TestCase):
         row["receipt"]["observation_id"] = "wrong-observation"
         # Preserve a valid independent receipt signature so verification reaches
         # the semantic observation binding instead of failing at signature validation.
-        row["witness_signature"] = signed(self.receipt_key, RECEIPT_DOMAIN, row["receipt"])
+        row["witness_signature"] = signed(self.witness_key, RECEIPT_DOMAIN, row["receipt"])
         bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
         bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
         with self.assertRaisesRegex(VerificationError, "row_1_receipt_observation_id_mismatch"):
@@ -346,22 +340,11 @@ class OfflineVerifierTests(unittest.TestCase):
         bundle = copy.deepcopy(self.bundle)
         anchor = bundle["metadata"]["anchor_envelope"]
         anchor["source_revision"] = "d" * 40
-        bundle["metadata"]["anchor_signature"] = signed(self.anchor_key, ANCHOR_DOMAIN, anchor)
+        bundle["metadata"]["anchor_signature"] = signed(self.witness_key, ANCHOR_DOMAIN, anchor)
         bundle["metadata"]["anchor_sha256"] = __import__("hashlib").sha256(canonical_json(anchor)).hexdigest()
         bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
-        with self.assertRaisesRegex(VerificationError, "metadata_anchor_source_revision_mismatch"):
+        with self.assertRaisesRegex(VerificationError, "source_revision_not_pinned"):
             verify(bundle, self.trust)
-
-    def test_receipt_run_binding_is_enforced(self):
-        bundle = copy.deepcopy(self.bundle)
-        row = bundle["rows"][0]
-        row["receipt"]["run_id"] = "wrong-run"
-        row["witness_signature"] = signed(self.receipt_key, RECEIPT_DOMAIN, row["receipt"])
-        bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
-        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
-        with self.assertRaisesRegex(VerificationError, "receipt_run_id_mismatch"):
-            verify(bundle, self.trust)
-
 
     def test_timestamp_requires_canonical_utc_seconds(self):
         for value in (
@@ -391,21 +374,20 @@ class OfflineVerifierTests(unittest.TestCase):
             verify(self.bundle, trust)
 
 
-    def test_receipt_signature_key_is_separately_pinned(self):
+    def test_policy_id_must_be_explicit_in_external_trust(self):
         trust = copy.deepcopy(self.trust)
-        trust["keys"]["receipt"] = public_b64(Ed25519PrivateKey.generate())
-        with self.assertRaises(VerificationError):
+        del trust["policy"]["policy_id"]
+        with self.assertRaisesRegex(VerificationError, "policy_id_missing"):
             verify(self.bundle, trust)
 
-    def test_receipt_key_id_is_bound_to_external_trust(self):
-        bundle = copy.deepcopy(self.bundle)
-        row = bundle["rows"][0]
-        row["receipt"]["witness_key_id"] = "substituted-key"
-        row["witness_signature"] = signed(self.receipt_key, RECEIPT_DOMAIN, row["receipt"])
-        bundle["metadata"]["rows_sha256"] = __import__("hashlib").sha256(canonical_json(bundle["rows"])).hexdigest()
-        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
-        with self.assertRaisesRegex(VerificationError, "receipt_key_id_mismatch"):
-            verify(bundle, self.trust)
+    def test_export_and_witness_key_ids_must_be_explicit(self):
+        for field, code in (("export_key_id", "export_key_id_missing"),
+                            ("witness_key_id", "witness_key_id_missing")):
+            with self.subTest(field=field):
+                trust = copy.deepcopy(self.trust)
+                trust[field] = ""
+                with self.assertRaisesRegex(VerificationError, code):
+                    verify(self.bundle, trust)
 
     def test_trust_protocol_must_be_explicit_and_supported(self):
         trust = copy.deepcopy(self.trust)
@@ -451,7 +433,7 @@ class OfflineVerifierTests(unittest.TestCase):
         anchor = bundle["metadata"]["anchor_envelope"]
         anchor["interval_seconds"] = extreme_interval
         bundle["metadata"]["anchor_signature"] = signed(
-            self.anchor_key, ANCHOR_DOMAIN, anchor
+            self.witness_key, ANCHOR_DOMAIN, anchor
         )
         bundle["metadata"]["anchor_sha256"] = hashlib.sha256(
             canonical_json(anchor)
@@ -500,16 +482,15 @@ class OfflineVerifierTests(unittest.TestCase):
         self.assertEqual(failed_stage("row_4_chain_mismatch"), "row_and_chain_integrity")
         self.assertEqual(failed_stage("first_sequence_binding_failed"), "row_and_chain_integrity")
         self.assertEqual(failed_stage("evidence_stale_or_future"), "temporal_qualification")
-        self.assertEqual(failed_stage("receipt_key_id_missing"), "trust_and_policy")
+        self.assertEqual(failed_stage("row_1_accepted_at_proximity_failed"), "temporal_qualification")
+        self.assertEqual(failed_stage("witness_key_id_missing"), "trust_and_policy")
 
 
     def test_failure_stage_classification_covers_real_error_families(self):
         cases = {
             "row_1_receipt_observation_id_mismatch": "cryptographic_bindings",
-            "row_1_receipt_run_id_mismatch": "cryptographic_bindings",
             "row_1_receipt_digest_mismatch": "cryptographic_bindings",
-            "row_1_receipt_key_id_mismatch": "cryptographic_bindings",
-            "metadata_anchor_source_revision_mismatch": "cryptographic_bindings",
+            "row_1_witness_record_id_mismatch": "cryptographic_bindings",
             "row_2_schedule_lateness_failed": "temporal_qualification",
             "row_2_chain_mismatch": "row_and_chain_integrity",
             "policy_interval_seconds_out_of_bounds": "trust_and_policy",
@@ -581,6 +562,72 @@ class OfflineVerifierTests(unittest.TestCase):
                              hashlib.sha256(canonical_json(self.bundle)).hexdigest())
             self.assertRegex(report["verifier_source_sha256"], r"^[0-9a-f]{64}$")
             self.assertFalse(report["authorizes_execution"])
+
+    def test_witness_key_is_shared_by_anchor_and_receipts(self):
+        trust = copy.deepcopy(self.trust)
+        trust["keys"]["witness"] = public_b64(Ed25519PrivateKey.generate())
+        with self.assertRaises(VerificationError):
+            verify(self.bundle, trust)
+
+    def test_row_id_must_match_signed_receipt_record_id(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["rows"][0]["id"] = "substituted-record"
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "row_1_witness_record_id_mismatch"
+        ):
+            verify(bundle, self.trust)
+
+    def test_database_acceptance_time_must_be_near_witness_time(self):
+        bundle = copy.deepcopy(self.bundle)
+        accepted = parse_timestamp(
+            bundle["rows"][0]["accepted_at"], "accepted"
+        ) + timedelta(seconds=121)
+        bundle["rows"][0]["accepted_at"] = accepted.strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "row_1_accepted_at_proximity_failed"
+        ):
+            verify(bundle, self.trust)
+
+    def test_fractional_witness_timestamp_is_accepted_and_signed(self):
+        bundle = copy.deepcopy(self.bundle)
+        row = bundle["rows"][0]
+        fractional = row["receipt"]["witness_timestamp"][:-1] + ".500000Z"
+        row["receipt"]["witness_timestamp"] = fractional
+        row["witness_signature"] = signed(
+            self.witness_key, RECEIPT_DOMAIN, row["receipt"]
+        )
+        row["accepted_at"] = fractional
+        bundle["metadata"]["first_witness_timestamp"] = fractional
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        result = verify(bundle, self.trust)
+        self.assertEqual(result["status"], "PASS")
+
+    def test_metadata_rejects_fabricated_producer_key_id(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["producer_key_id"] = "not-in-export-contract"
+        with self.assertRaisesRegex(
+            VerificationError, "metadata_field_set_invalid"
+        ):
+            verify(bundle, self.trust)
 
 if __name__ == "__main__":
     unittest.main()

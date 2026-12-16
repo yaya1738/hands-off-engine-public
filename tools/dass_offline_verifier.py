@@ -12,7 +12,7 @@ import hashlib
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -166,19 +166,17 @@ def verify_signature(public_key_b64: Any, signature_b64: Any, message: bytes, la
         raise VerificationError(f"{label}_signature_invalid") from exc
 
 
-def parse_timestamp(value: Any, label: str) -> datetime:
-    # The v1 export protocol emits canonical UTC timestamps at whole-second
-    # precision. Reject permissive fromisoformat variants before parsing.
-    if not isinstance(value, str) or not re.fullmatch(
-        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",
-        value,
-    ):
+def parse_timestamp(value: Any, label: str, *, allow_fraction: bool = False, allow_offset: bool = False) -> datetime:
+    zone = r"(?:Z|[+-][0-9]{2}:[0-9]{2})" if allow_offset else "Z"
+    fraction = r"(?:\.[0-9]{1,6})?" if allow_fraction else ""
+    pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}" + fraction + zone
+    if not isinstance(value, str) or not re.fullmatch(pattern, value):
         raise VerificationError(f"{label}_timestamp_invalid")
     try:
-        parsed = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+        return datetime.fromisoformat(normalized)
     except ValueError as exc:
         raise VerificationError(f"{label}_timestamp_invalid") from exc
-    return parsed
 
 
 def require(condition: bool, code: str) -> None:
@@ -201,7 +199,7 @@ CHECK_STAGES = (
 
 
 def failed_stage(code: str) -> str:
-    if re.match(r"row_[0-9]+_receipt_", code) or code.startswith("metadata_anchor_"):
+    if re.match(r"row_[0-9]+_receipt_", code) or code.startswith("metadata_anchor_") or code.endswith("_witness_record_id_mismatch"):
         return "cryptographic_bindings"
     if code in ("input_too_large", "invalid_json_or_utf8", "duplicate_json_key",
                 "non_finite_number", "non_integer_number", "unsafe_integer",
@@ -209,16 +207,15 @@ def failed_stage(code: str) -> str:
         return "input_hygiene"
     if code.startswith(("trust_", "policy_", "runtime_id_pin_", "source_revision_pin_")) or code in (
         "runtime_id_not_pinned", "source_revision_not_pinned", "policy_id_mismatch",
-        "cadence_mismatch", "lateness_policy_mismatch", "receipt_key_id_missing",
-        "producer_key_id_missing",
+        "cadence_mismatch", "lateness_policy_mismatch", "witness_key_id_missing",
     ):
         return "trust_and_policy"
     if code.startswith(("export_", "anchor_", "producer_row_", "receipt_row_")) or code in (
         "rows_digest_mismatch", "anchor_digest_mismatch",
-        "export_key_id_mismatch", "anchor_key_id_mismatch", "producer_key_id_mismatch",
+        "export_key_id_mismatch", "witness_key_id_mismatch",
     ):
         return "cryptographic_bindings"
-    if ("schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_"))):
+    if code.endswith("_accepted_at_proximity_failed") or "schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_")):
         return "temporal_qualification"
     if code.startswith("row_") or code in (
         "sample_count_mismatch", "first_sequence_invalid", "last_sequence_invalid",
@@ -255,10 +252,13 @@ def report_provenance(bundle: Any) -> dict[str, str]:
 def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(isinstance(bundle, dict), "bundle_not_object")
     require(isinstance(trust, dict), "trust_not_object")
+    require(set(bundle) == {"metadata", "rows", "signature"}, "bundle_field_set_invalid")
     metadata = bundle.get("metadata")
     rows = bundle.get("rows")
     signature = bundle.get("signature")
     require(isinstance(metadata, dict), "metadata_missing")
+    expected_metadata = {"export_protocol", "export_id", "export_key_id", "anchor_id", "anchor_envelope", "anchor_signature", "anchor_key_id", "anchor_sha256", "snapshot_id", "snapshot_at", "runtime_id", "observation_id", "policy_id", "schedule_anchor", "sample_count", "first_sequence", "last_sequence", "first_witness_timestamp", "last_witness_timestamp", "head_sample_sha256", "rows_sha256"}
+    require(set(metadata) == expected_metadata, "metadata_field_set_invalid")
     require(isinstance(rows, list), "rows_missing")
     require(0 < len(rows) <= MAX_ROWS, "row_count_out_of_bounds")
     require(metadata.get("export_protocol") == EXPORT_PROTOCOL, "export_protocol_mismatch")
@@ -301,33 +301,20 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         "source_revision_pin_invalid",
     )
     export_key_id = metadata.get("export_key_id")
-    anchor_key_id = metadata.get("anchor_key_id")
+    witness_key_id = metadata.get("anchor_key_id")
+    require(isinstance(export_key_id, str) and export_key_id.strip(), "export_key_id_missing")
+    require(isinstance(witness_key_id, str) and witness_key_id.strip(), "witness_key_id_missing")
+    require(isinstance(trust.get("export_key_id"), str) and trust["export_key_id"].strip(), "trust_export_key_id_missing")
+    require(isinstance(trust.get("witness_key_id"), str) and trust["witness_key_id"].strip(), "trust_witness_key_id_missing")
+    require(isinstance(policy.get("policy_id"), str) and policy["policy_id"].strip(), "policy_id_missing")
     require(export_key_id == trust.get("export_key_id"), "export_key_id_mismatch")
-    require(anchor_key_id == trust.get("anchor_key_id"), "anchor_key_id_mismatch")
+    require(witness_key_id == trust.get("witness_key_id"), "witness_key_id_mismatch")
     export_key = keys.get("export")
-    anchor_key = keys.get("anchor")
+    witness_key = keys.get("witness")
     producer_key = keys.get("producer")
-    receipt_key = keys.get("receipt")
-    require(all(isinstance(v, str) for v in (export_key, anchor_key, producer_key, receipt_key)), "trust_keys_missing")
-    receipt_key_id = trust.get("receipt_key_id")
-    require(isinstance(receipt_key_id, str) and receipt_key_id, "receipt_key_id_missing")
-    producer_key_id = trust.get("producer_key_id")
-    require(isinstance(producer_key_id, str) and producer_key_id, "producer_key_id_missing")
-    require(
-        len({export_key_id, anchor_key_id, producer_key_id, receipt_key_id}) == 4,
-        "trust_key_id_reuse",
-    )
-    require(metadata.get("producer_key_id") == producer_key_id, "producer_key_id_mismatch")
-    decoded_public_keys = [
-        decode_key(export_key, "export"),
-        decode_key(anchor_key, "anchor"),
-        decode_key(producer_key, "producer"),
-        decode_key(receipt_key, "receipt"),
-    ]
-    require(
-        len(set(decoded_public_keys)) == len(decoded_public_keys),
-        "trust_public_key_reuse",
-    )
+    require(all(isinstance(v, str) for v in (export_key, witness_key, producer_key)), "trust_keys_missing")
+    decoded_public_keys = [decode_key(export_key, "export"), decode_key(witness_key, "witness"), decode_key(producer_key, "producer")]
+    require(len(set(decoded_public_keys)) == 3, "trust_public_key_reuse")
 
     verify_signature(
         export_key, signature, EXPORT_DOMAIN + canonical_json(metadata), "export"
@@ -337,20 +324,20 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(isinstance(anchor, dict), "anchor_missing")
     require(metadata.get("anchor_sha256") == sha256_hex(canonical_json(anchor)), "anchor_digest_mismatch")
     verify_signature(
-        anchor_key, metadata.get("anchor_signature"),
+        witness_key, metadata.get("anchor_signature"),
         ANCHOR_DOMAIN + canonical_json(anchor), "anchor"
     )
     require(anchor.get("protocol") == ANCHOR_PROTOCOL, "anchor_protocol_mismatch")
-    require(anchor.get("witness_key_id") == anchor_key_id, "anchor_signing_key_id_mismatch")
+    require_integer(anchor.get("guard_generation"), "anchor_guard_generation_invalid")
+    require(anchor.get("guard_generation") >= 0, "anchor_guard_generation_negative")
+    require(anchor.get("witness_key_id") == witness_key_id, "anchor_signing_key_id_mismatch")
 
-    binding_fields = (
-        "anchor_id", "runtime_id", "observation_id", "policy_id",
-        "source_revision", "schedule_anchor",
-    )
+    require(set(anchor) == {"protocol", "anchor_id", "runtime_id", "observation_id", "policy_id", "run_id", "source_revision", "guard_generation", "schedule_anchor", "interval_seconds", "max_lateness_seconds", "witness_created_at", "witness_key_id"}, "anchor_field_set_invalid")
+    binding_fields = ("anchor_id", "runtime_id", "observation_id", "policy_id", "schedule_anchor")
     for field in binding_fields:
         require(metadata.get(field) == anchor.get(field), f"metadata_anchor_{field}_mismatch")
     require(metadata.get("runtime_id") == trust.get("runtime_id"), "runtime_id_not_pinned")
-    require(metadata.get("source_revision") == trust.get("source_revision"), "source_revision_not_pinned")
+    require(anchor.get("source_revision") == trust.get("source_revision"), "source_revision_not_pinned")
     require(metadata.get("policy_id") == policy.get("policy_id"), "policy_id_mismatch")
     require(anchor.get("interval_seconds") == policy.get("interval_seconds"), "cadence_mismatch")
     require(anchor.get("max_lateness_seconds") == policy.get("max_lateness_seconds"), "lateness_policy_mismatch")
@@ -370,17 +357,22 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     max_lateness = policy["max_lateness_seconds"]
     for index, row in enumerate(rows, start=1):
         require(isinstance(row, dict), f"row_{index}_not_object")
+        require(set(row) == {"id", "runtime_id", "sequence", "sample_id", "sample_sha256", "previous_sample_sha256", "payload", "producer_signature", "receipt", "witness_signature", "accepted_at", "observation_id", "policy_id", "schedule_anchor", "anchor_id"}, f"row_{index}_field_set_invalid")
         payload = row.get("payload")
         receipt = row.get("receipt")
         require(isinstance(payload, dict) and isinstance(receipt, dict), f"row_{index}_shape_invalid")
+        require(set(payload) == {"protocol", "runtime_id", "sequence", "guard_generation", "run_id", "source_revision", "sample_id", "previous_sample_sha256", "producer_timestamp", "observation_id", "policy_id", "schedule_anchor", "anchor_id"}, f"row_{index}_payload_field_set_invalid")
+        require(set(receipt) == {"accepted", "sequence", "sample_sha256", "sample_id", "runtime_id", "witness_record_id", "observation_id", "policy_id", "schedule_anchor", "anchor_id", "witness_timestamp"}, f"row_{index}_receipt_field_set_invalid")
         require_integer(row.get("sequence"), f"row_{index}_sequence_invalid")
         require_integer(payload.get("sequence"), f"row_{index}_payload_sequence_invalid")
+        require_integer(payload.get("guard_generation"), f"row_{index}_payload_guard_generation_invalid")
+        require(payload.get("guard_generation") >= 0, f"row_{index}_payload_guard_generation_negative")
         require(row.get("sequence") == index and payload.get("sequence") == index, f"row_{index}_sequence_invalid")
-        for field in ("runtime_id", "anchor_id"):
+        for field in ("runtime_id", "anchor_id", "observation_id", "policy_id", "schedule_anchor"):
             require(row.get(field) == metadata.get(field), f"row_{index}_{field}_mismatch")
+        for field in ("runtime_id", "anchor_id"):
             require(payload.get(field) == metadata.get(field), f"row_{index}_payload_{field}_mismatch")
             require(receipt.get(field) == metadata.get(field), f"row_{index}_receipt_{field}_mismatch")
-        require(payload.get("producer_key_id") == producer_key_id, f"producer_row_{index}_key_id_mismatch")
         require(payload.get("protocol") == HEARTBEAT_PROTOCOL, f"row_{index}_protocol_mismatch")
         require(payload.get("policy_id") == metadata.get("policy_id"), f"row_{index}_policy_mismatch")
         require(payload.get("observation_id") == metadata.get("observation_id"), f"row_{index}_observation_mismatch")
@@ -397,10 +389,12 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
             PRODUCER_DOMAIN + canonical_json(payload), f"producer_row_{index}"
         )
         require(receipt.get("accepted") is True, f"row_{index}_receipt_not_accepted")
+        require(row.get("id") == receipt.get("witness_record_id"), f"row_{index}_witness_record_id_mismatch")
         for field, expected in (
             ("policy_id", metadata.get("policy_id")),
             ("observation_id", metadata.get("observation_id")),
-            ("run_id", anchor.get("run_id")),
+            ("anchor_id", metadata.get("anchor_id")),
+            ("runtime_id", metadata.get("runtime_id")),
             ("schedule_anchor", metadata.get("schedule_anchor")),
         ):
             require(receipt.get(field) == expected, f"row_{index}_receipt_{field}_mismatch")
@@ -408,14 +402,17 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         require(receipt.get("sample_id") == payload.get("sample_id"), f"row_{index}_receipt_sample_mismatch")
         require_integer(receipt.get("sequence"), f"row_{index}_receipt_sequence_invalid")
         require(receipt.get("sequence") == index, f"row_{index}_receipt_sequence_mismatch")
-        require(receipt.get("witness_key_id") == receipt_key_id, f"row_{index}_receipt_key_id_mismatch")
         verify_signature(
-            receipt_key, row.get("witness_signature"),
+            witness_key, row.get("witness_signature"),
             RECEIPT_DOMAIN + canonical_json(receipt), f"receipt_row_{index}"
         )
-        witnessed_at = parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness")
+        witnessed_at = parse_timestamp(receipt.get("witness_timestamp"), f"row_{index}_witness", allow_fraction=True)
+        accepted_at = parse_timestamp(row.get("accepted_at"), f"row_{index}_accepted_at", allow_fraction=True, allow_offset=True)
+        require(abs((accepted_at - witnessed_at).total_seconds()) <= 120, f"row_{index}_accepted_at_proximity_failed")
+        require(row.get("sample_id") == payload.get("sample_id"), f"row_{index}_sample_id_mismatch")
+        require(row.get("previous_sample_sha256") == previous, f"row_{index}_previous_digest_mismatch")
         try:
-            expected_at = schedule_start + __import__("datetime").timedelta(seconds=interval * index)
+            expected_at = schedule_start + timedelta(seconds=interval * index)
         except OverflowError as exc:
             raise VerificationError("schedule_expected_timestamp_out_of_range") from exc
         lateness = (witnessed_at - expected_at).total_seconds()
