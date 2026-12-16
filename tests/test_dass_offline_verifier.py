@@ -346,6 +346,35 @@ class OfflineVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "source_revision_not_pinned"):
             verify(bundle, self.trust)
 
+
+    def test_snapshot_timestamp_must_be_valid_and_timezone_aware(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["snapshot_at"] = "2026-12-16T12:00:00"
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "metadata_snapshot_timestamp_invalid"
+        ):
+            verify(bundle, self.trust)
+
+    def test_snapshot_must_not_precede_latest_database_acceptance_time(self):
+        bundle = copy.deepcopy(self.bundle)
+        last_accepted = parse_timestamp(
+            bundle["rows"][-1]["accepted_at"], "accepted",
+            allow_fraction=True, allow_offset=True,
+        )
+        bundle["metadata"]["snapshot_at"] = (
+            last_accepted - timedelta(seconds=1)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "snapshot_before_last_accepted_at"
+        ):
+            verify(bundle, self.trust)
+
     def test_timestamp_requires_canonical_utc_seconds(self):
         for value in (
             "2026-12-15 05:10:14Z",
