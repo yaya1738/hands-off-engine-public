@@ -48,14 +48,18 @@ security, or production readiness.
 for DASS static-measurement evidence. The contract accepts only:
 - aggregate file counts;
 - aggregate gate outcomes;
-- coverage percentage;
+- coverage recomputed from aggregate runtime and unclassified counts;
+- the declared coverage target;
 - an observation timestamp;
 - pass/fail status;
 - explicit `execution_authorized: false` and `observation_only: true`.
 
-Unknown fields are rejected. In particular, raw paths, module names, source
-identifiers, state snapshots, credentials, and executor details are not part of
-the contract. The tests use synthetic data only.
+Unknown fields are rejected. Coverage is recomputed as active runtime files divided
+by active runtime plus unclassified operational files (zero when the denominator
+is zero), rounded to two decimals; the target gate is checked against the declared
+threshold. Raw paths, module names, source identifiers, state snapshots,
+credentials, and executor details are not part of the contract. The tests use
+synthetic data only.
 
 Validate a summary with:
 
