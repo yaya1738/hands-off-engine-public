@@ -168,7 +168,7 @@ def verify_signature(public_key_b64: Any, signature_b64: Any, message: bytes, la
 
 def parse_timestamp(value: Any, label: str, *, allow_fraction: bool = False, allow_offset: bool = False) -> datetime:
     zone = r"(?:Z|[+-][0-9]{2}:[0-9]{2})" if allow_offset else "Z"
-    fraction = r"(?:\\.[0-9]{1,6})?" if allow_fraction else ""
+    fraction = r"(?:\.[0-9]{1,6})?" if allow_fraction else ""
     pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}" + fraction + zone
     if not isinstance(value, str) or not re.fullmatch(pattern, value):
         raise VerificationError(f"{label}_timestamp_invalid")
