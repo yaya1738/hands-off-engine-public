@@ -160,6 +160,53 @@ class OfflineVerifierTests(unittest.TestCase):
         return {"metadata": metadata, "rows": rows,
                 "signature": signed(self.export_key, EXPORT_DOMAIN, metadata)}
 
+    def test_snapshot_timestamp_must_be_strict_utc(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["snapshot_at"] = self.now.isoformat()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "metadata_snapshot_timestamp_invalid"):
+            verify(bundle, self.trust)
+
+    def test_anchor_creation_timestamp_must_be_strict_utc(self):
+        bundle = copy.deepcopy(self.bundle)
+        anchor = bundle["metadata"]["anchor_envelope"]
+        anchor["witness_created_at"] = self.now.isoformat()
+        bundle["metadata"]["anchor_signature"] = signed(self.witness_key, ANCHOR_DOMAIN, anchor)
+        bundle["metadata"]["anchor_sha256"] = hashlib.sha256(canonical_json(anchor)).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "anchor_witness_created_at_timestamp_invalid"):
+            verify(bundle, self.trust)
+
+    def test_anchor_must_precede_first_witness_receipt(self):
+        bundle = copy.deepcopy(self.bundle)
+        anchor = bundle["metadata"]["anchor_envelope"]
+        anchor["witness_created_at"] = self.now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["metadata"]["anchor_signature"] = signed(self.witness_key, ANCHOR_DOMAIN, anchor)
+        bundle["metadata"]["anchor_sha256"] = hashlib.sha256(canonical_json(anchor)).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "anchor_created_after_first_receipt"):
+            verify(bundle, self.trust)
+
+    def test_snapshot_must_not_precede_last_witness_receipt(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["snapshot_at"] = (
+            datetime.strptime(
+                bundle["metadata"]["last_witness_timestamp"], "%Y-%m-%dT%H:%M:%SZ"
+            ) - timedelta(seconds=1)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "snapshot_before_last_witness"):
+            verify(bundle, self.trust)
+
+    def test_snapshot_must_not_be_in_the_future(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["snapshot_at"] = (
+            datetime.now(timezone.utc) + timedelta(minutes=5)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "snapshot_timestamp_in_future"):
+            verify(bundle, self.trust)
+
     def test_valid_synthetic_bundle_passes_without_authority(self):
         result = verify(self.bundle, self.trust)
         self.assertEqual(result["status"], "PASS")
