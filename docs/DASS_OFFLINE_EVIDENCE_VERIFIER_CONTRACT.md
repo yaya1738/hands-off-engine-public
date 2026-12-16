@@ -1,6 +1,6 @@
 # DASS Offline Evidence Verifier Contract
 
-**Status:** implementation contract; not a DASS qualification or a claim that a verifier currently exists.
+**Status:** implemented experimental verifier contract; not a DASS qualification. The public verifier validates exported evidence against separately provisioned trust; it does not produce or independently witness runtime evidence.
 
 ## Purpose
 
@@ -10,12 +10,12 @@ Define a small, independently runnable verifier for an exported DASS witness bun
 
 The operator supplies an explicit trust file containing:
 
-- protocol identifier and policy identifier;
+- trust protocol identifier `hands-off-engine.dass-witness.trust.v1` and policy identifier;
 - expected producer source revision and runtime identity, where the qualification policy requires pinning;
-- Ed25519 public keys and key IDs for the witness anchor signer and export signer;
+- Ed25519 public keys and key IDs for the witness anchor signer, independent witness receipt signer, producer signer, and export signer;
 - allowed cadence, lateness, maximum inter-sample gap, minimum sample count, minimum elapsed duration, and checkpoint freshness/expiry limits.
 
-Trust inputs must be provisioned independently of the evidence bundle. A public key or policy embedded only in the bundle is untrusted. Key rotation requires an independently authenticated trust-file update; a bundle cannot rotate its own trust root.
+Policy numeric fields must be actual JSON integers (booleans, numeric strings, and fractional values are rejected); policy bounds must be validated before temporal arithmetic. DASS qualification has a non-weakenable floor of at least 15 independently witnessed observations spanning at least 600 seconds. An external trust policy may require more, but cannot lower either minimum. Trust inputs must be provisioned independently of the evidence bundle. A public key or policy embedded only in the bundle is untrusted. Key rotation requires an independently authenticated trust-file update; a bundle cannot rotate its own trust root.
 
 ## Required verification order
 
@@ -23,11 +23,11 @@ Trust inputs must be provisioned independently of the evidence bundle. A public 
 2. **Canonicalization:** reproduce the protocol's canonical JSON byte representation exactly. Do not verify signatures over reserialized data until canonicalization has been checked against cross-language golden vectors.
 3. **Export signature:** verify the export envelope's Ed25519 signature using the externally pinned export key and the protocol-specific domain separator.
 4. **Digest binding:** recompute the canonical rows digest and canonical anchor digest; compare both with signed metadata.
-5. **Anchor signature:** verify the schedule-anchor signature using the externally pinned anchor key and its distinct domain separator. Enforce key ID, protocol, policy, cadence, lateness, runtime, observation, run, revision, and guard-generation bindings.
+5. **Anchor signature:** verify the schedule-anchor signature using the externally pinned anchor key and its distinct domain separator. Verify witness receipt signatures with a separately pinned receipt-signing key and key ID; never implicitly reuse the anchor key as the receipt key. Enforce key ID, protocol, policy, cadence, lateness, runtime, observation, run, revision, and guard-generation bindings.
 6. **Row integrity:** require contiguous sequence numbers beginning at one; ensure every row, payload, and witness receipt binds to the same runtime and anchor; recompute each sample digest; verify producer signatures and witness receipt signatures with their separately pinned public keys.
 7. **Chain integrity:** verify previous-sample digest linkage, sample identity, and no gaps, duplicates, or forks. Do not infer missing records from a final sequence number.
 8. **Temporal policy:** use witness receipt timestamps, not producer timestamps, to calculate elapsed duration and inter-receipt gaps. Enforce the pinned schedule, allowed lateness, maximum gap, minimum count, minimum elapsed duration, and freshness limits.
-9. **Result:** emit a machine-readable report with each check marked PASS, FAIL, or INCONCLUSIVE, plus the evidence digest and verifier version. Overall status is PASS only if every mandatory check passes.
+9. **Result:** emit a machine-readable report with staged checks for input hygiene, trust and policy, cryptographic bindings, row and chain integrity, and temporal qualification. Each check is PASS, FAIL, or INCONCLUSIVE; after a failure, later stages remain INCONCLUSIVE. Include the evidence digest and verifier version. Overall status is PASS only if every mandatory check passes.
 
 ## Fail-closed rules
 
@@ -53,7 +53,7 @@ The implementation is incomplete until tests demonstrate rejection of:
 
 - Publish deterministic, non-sensitive golden vectors for canonical JSON, signatures, and digest calculations.
 - Run the same vectors in at least two independent implementations.
-- Pin verifier release/version and record its source revision in every report.
+- Pin verifier release/version and record the verifier source-file SHA-256 in every report.
 - The verifier must work with networking disabled and a clean environment.
 - A separate witness trust domain must retrieve/validate producer evidence. This offline verifier consumes the resulting signed export; it must not be presented as independent witness retrieval.
 

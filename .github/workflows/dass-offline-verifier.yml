@@ -1,0 +1,38 @@
+name: DASS offline verifier validation
+
+on:
+  pull_request:
+    paths:
+      - "tools/dass_offline_verifier.py"
+      - "tests/test_dass_offline_verifier.py"
+      - "tests/dass_golden_vectors.json"
+      - "tests/verify_dass_golden_vectors.mjs"
+      - ".github/workflows/dass-offline-verifier.yml"
+  push:
+    branches:
+      - "dass/offline-verifier-hardening-v2"
+    paths:
+      - "tools/dass_offline_verifier.py"
+      - "tests/test_dass_offline_verifier.py"
+      - ".github/workflows/dass-offline-verifier.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  offline-verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Install verifier dependency
+        run: python -m pip install --disable-pip-version-check "cryptography==51.0.1"
+      - name: Run offline verifier unit tests
+        run: python -m unittest discover -s tests -p "test_dass_offline_verifier.py" -v
+      - name: Verify shared canonicalization and Ed25519 golden vector in Node.js
+        run: node tests/verify_dass_golden_vectors.mjs
