@@ -8,6 +8,7 @@ on:
       - "tests/dass_golden_vectors.json"
       - "tests/verify_dass_golden_vectors.mjs"
       - "docs/DASS_V2_SIGNED_EXPORT_WIRE_CONTRACT.md"
+      - "docs/DASS_V2_INTEROPERABILITY_ACCEPTANCE.md"
       - ".github/workflows/dass-offline-verifier.yml"
   push:
     branches:
