@@ -65,7 +65,7 @@ class EvidenceContractTests(unittest.TestCase):
 
     def test_coverage_and_target_gate_are_derived_from_aggregate_counts(self):
         value = passing_summary()
-        value["target_coverage_percent"] = 80.0
+        value["target_coverage_percent"] = 90.0
         value["counts"]["unclassified_operational_files"] = 1
         value["gates"]["no_unclassified_operational_files"] = False
         value["gates"]["target_coverage_met"] = True
