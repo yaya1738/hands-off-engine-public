@@ -304,6 +304,8 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     witness_key_id = metadata.get("anchor_key_id")
     require(isinstance(export_key_id, str) and export_key_id.strip(), "export_key_id_missing")
     require(isinstance(witness_key_id, str) and witness_key_id.strip(), "witness_key_id_missing")
+    require(isinstance(trust.get("export_key_id"), str) and trust["export_key_id"].strip(), "trust_export_key_id_missing")
+    require(isinstance(trust.get("witness_key_id"), str) and trust["witness_key_id"].strip(), "trust_witness_key_id_missing")
     require(isinstance(policy.get("policy_id"), str) and policy["policy_id"].strip(), "policy_id_missing")
     require(export_key_id == trust.get("export_key_id"), "export_key_id_mismatch")
     require(witness_key_id == trust.get("witness_key_id"), "witness_key_id_mismatch")
