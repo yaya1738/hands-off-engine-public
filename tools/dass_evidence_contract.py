@@ -29,6 +29,15 @@ GATE_FIELDS = {
 }
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
 def validate_summary(value: Any) -> list[str]:
     errors: list[str] = []
     if not isinstance(value, dict):
@@ -102,6 +111,12 @@ def validate_summary(value: Any) -> list[str]:
         )
     )
     if counts_are_valid:
+        classified_minimum = (
+            counts["runtime_files"] + counts["support_files"]
+            + counts["quarantined_files"] + counts["unclassified_operational_files"]
+        )
+        if classified_minimum > counts["tracked_files"]:
+            errors.append("aggregate category counts exceed tracked_files")
         expected = {
             "non_empty_runtime_surface": counts["runtime_files"] > 0,
             "no_unclassified_operational_files": counts["unclassified_operational_files"] == 0,
@@ -134,7 +149,7 @@ def main() -> int:
     parser.add_argument("summary", type=Path)
     args = parser.parse_args()
     try:
-        value = json.loads(args.summary.read_text(encoding="utf-8"))
+        value = json.loads(args.summary.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys)
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         print(json.dumps({"valid": False, "errors": [type(exc).__name__]}))
         return 1
