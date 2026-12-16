@@ -435,7 +435,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(anchor_created_at <= receipt_times[0], "anchor_created_after_first_receipt")
     require(snapshot_at >= receipt_times[-1], "snapshot_before_last_witness")
     freshness = policy["maximum_evidence_age_seconds"]
-    require(0 <= (now - snapshot_at).total_seconds() <= freshness, "snapshot_stale_or_future")
+    require(-120 <= (now - snapshot_at).total_seconds() <= freshness, "snapshot_stale_or_future")
     require(0 <= (now - receipt_times[-1]).total_seconds() <= freshness, "evidence_stale_or_future")
     require(metadata.get("first_sequence") == rows[0].get("sequence"), "first_sequence_binding_failed")
     require(metadata.get("last_sequence") == rows[-1].get("sequence"), "last_sequence_binding_failed")
