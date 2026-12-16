@@ -436,7 +436,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     require(anchor_created_at < receipt_times[0], "anchor_created_after_first_receipt")
     require(snapshot_at >= receipt_times[-1], "snapshot_before_last_witness")
-    require(snapshot_at >= accepted_times[-1], "snapshot_before_last_accepted_at")
+    require(snapshot_at >= max(accepted_times), "snapshot_before_last_accepted_at")
     freshness = policy["maximum_evidence_age_seconds"]
     require(-120 <= (now - snapshot_at).total_seconds() <= freshness, "snapshot_stale_or_future")
     require(0 <= (now - receipt_times[-1]).total_seconds() <= freshness, "evidence_stale_or_future")
