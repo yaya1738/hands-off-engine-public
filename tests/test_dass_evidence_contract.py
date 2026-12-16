@@ -1,6 +1,11 @@
+import contextlib
+import io
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from tools.dass_evidence_contract import validate_summary
+from tools.dass_evidence_contract import main, validate_summary
 
 
 def passing_summary():
@@ -47,6 +52,19 @@ class EvidenceContractTests(unittest.TestCase):
         from tools.dass_evidence_contract import _reject_duplicate_keys
         with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
             _reject_duplicate_keys([("execution_authorized", False), ("execution_authorized", True)])
+
+    def test_cli_duplicate_json_keys_fail_closed_without_traceback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / "duplicate.json"
+            summary.write_text('{"execution_authorized": false, "execution_authorized": true}', encoding="utf-8")
+            output = io.StringIO()
+            with patch("sys.argv", ["dass_evidence_contract", str(summary)]):
+                with contextlib.redirect_stdout(output):
+                    result = main()
+        self.assertEqual(result, 1)
+        self.assertIn('"valid": false', output.getvalue())
+        self.assertIn('"ValueError"', output.getvalue())
+        self.assertNotIn("Traceback", output.getvalue())
 
     def test_raw_paths_are_rejected_as_unknown_fields(self):
         value = passing_summary()
