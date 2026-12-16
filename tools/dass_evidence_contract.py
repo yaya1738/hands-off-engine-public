@@ -150,7 +150,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         value = json.loads(args.summary.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys)
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeError, ValueError) as exc:
         print(json.dumps({"valid": False, "errors": [type(exc).__name__]}))
         return 1
     errors = validate_summary(value)
