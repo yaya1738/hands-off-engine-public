@@ -206,13 +206,12 @@ def failed_stage(code: str) -> str:
         return "input_hygiene"
     if code.startswith(("trust_", "policy_", "runtime_id_pin_", "source_revision_pin_")) or code in (
         "runtime_id_not_pinned", "source_revision_not_pinned", "policy_id_mismatch",
-        "cadence_mismatch", "lateness_policy_mismatch", "receipt_key_id_missing",
-        "producer_key_id_missing",
+        "cadence_mismatch", "lateness_policy_mismatch", "witness_key_id_missing",
     ):
         return "trust_and_policy"
     if code.startswith(("export_", "anchor_", "producer_row_", "receipt_row_")) or code in (
         "rows_digest_mismatch", "anchor_digest_mismatch",
-        "export_key_id_mismatch", "anchor_key_id_mismatch", "producer_key_id_mismatch",
+        "export_key_id_mismatch", "witness_key_id_mismatch",
     ):
         return "cryptographic_bindings"
     if ("schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_"))):
