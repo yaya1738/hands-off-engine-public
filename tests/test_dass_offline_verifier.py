@@ -160,6 +160,83 @@ class OfflineVerifierTests(unittest.TestCase):
         return {"metadata": metadata, "rows": rows,
                 "signature": signed(self.export_key, EXPORT_DOMAIN, metadata)}
 
+    def test_snapshot_timestamp_must_be_strict_utc(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["snapshot_at"] = self.now.isoformat()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "metadata_snapshot_timestamp_invalid"):
+            verify(bundle, self.trust)
+
+    def test_anchor_creation_timestamp_must_be_strict_utc(self):
+        bundle = copy.deepcopy(self.bundle)
+        anchor = bundle["metadata"]["anchor_envelope"]
+        anchor["witness_created_at"] = self.now.isoformat()
+        bundle["metadata"]["anchor_signature"] = signed(self.witness_key, ANCHOR_DOMAIN, anchor)
+        bundle["metadata"]["anchor_sha256"] = hashlib.sha256(canonical_json(anchor)).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "anchor_witness_created_at_timestamp_invalid"):
+            verify(bundle, self.trust)
+
+    def test_anchor_must_precede_first_witness_receipt(self):
+        bundle = copy.deepcopy(self.bundle)
+        anchor = bundle["metadata"]["anchor_envelope"]
+        anchor["witness_created_at"] = self.now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["metadata"]["anchor_signature"] = signed(self.witness_key, ANCHOR_DOMAIN, anchor)
+        bundle["metadata"]["anchor_sha256"] = hashlib.sha256(canonical_json(anchor)).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "anchor_created_after_first_receipt"):
+            verify(bundle, self.trust)
+
+    def test_anchor_must_strictly_precede_first_witness_receipt(self):
+        bundle = copy.deepcopy(self.bundle)
+        anchor = bundle["metadata"]["anchor_envelope"]
+        anchor["witness_created_at"] = bundle["rows"][0]["receipt"]["witness_timestamp"]
+        bundle["metadata"]["anchor_signature"] = signed(self.witness_key, ANCHOR_DOMAIN, anchor)
+        bundle["metadata"]["anchor_sha256"] = hashlib.sha256(canonical_json(anchor)).hexdigest()
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "anchor_created_after_first_receipt"):
+            verify(bundle, self.trust)
+
+    def test_snapshot_must_not_precede_last_witness_receipt(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["snapshot_at"] = (
+            datetime.strptime(
+                bundle["metadata"]["last_witness_timestamp"], "%Y-%m-%dT%H:%M:%SZ"
+            ) - timedelta(seconds=1)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "snapshot_before_last_witness"):
+            verify(bundle, self.trust)
+
+    def test_snapshot_within_120_second_clock_skew_is_accepted(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["snapshot_at"] = (
+            datetime.now(timezone.utc) + timedelta(seconds=90)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        result = verify(bundle, self.trust)
+        self.assertEqual(result["status"], "PASS")
+
+    def test_snapshot_must_not_be_in_the_future(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["snapshot_at"] = (
+            datetime.now(timezone.utc) + timedelta(minutes=5)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "snapshot_stale_or_future"):
+            verify(bundle, self.trust)
+
+    def test_snapshot_must_be_within_pinned_evidence_freshness(self):
+        bundle = copy.deepcopy(self.bundle)
+        trust = copy.deepcopy(self.trust)
+        # Keep snapshot chronology valid while making the signed evidence stale:
+        # the final receipt is already at least five seconds old in this fixture.
+        trust["policy"]["maximum_evidence_age_seconds"] = 1
+        bundle["metadata"]["snapshot_at"] = bundle["metadata"]["last_witness_timestamp"]
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "snapshot_stale_or_future"):
+            verify(bundle, trust)
+
     def test_valid_synthetic_bundle_passes_without_authority(self):
         result = verify(self.bundle, self.trust)
         self.assertEqual(result["status"], "PASS")
@@ -537,6 +614,31 @@ class OfflineVerifierTests(unittest.TestCase):
             self.assertEqual(report["status"], "FAIL")
             self.assertEqual(report["error"], "policy_interval_seconds_out_of_bounds")
             self.assertNotIn("Traceback", report_text)
+            self.assertFalse(report["authorizes_execution"])
+
+    def test_cli_accepts_serialized_signed_bundle_bytes_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle_path = Path(directory) / "bundle.json"
+            trust_path = Path(directory) / "trust.json"
+            serialized_bundle = json.dumps(
+                self.bundle, indent=2, ensure_ascii=False
+            ).encode("utf-8")
+            self.assertNotEqual(serialized_bundle, canonical_json(self.bundle))
+            bundle_path.write_bytes(serialized_bundle)
+            trust_path.write_bytes(canonical_json(self.trust))
+            output = io.StringIO()
+            argv = ["dass_offline_verifier", "--bundle", str(bundle_path),
+                    "--trust", str(trust_path)]
+            with patch.object(sys, "argv", argv), redirect_stdout(output):
+                exit_code = verifier_main()
+            report = json.loads(output.getvalue())
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(report["status"], "PASS")
+            self.assertEqual(bundle_path.read_bytes(), serialized_bundle)
+            self.assertEqual(
+                report["evidence_sha256"],
+                hashlib.sha256(canonical_json(self.bundle)).hexdigest(),
+            )
             self.assertFalse(report["authorizes_execution"])
 
     def test_cli_failure_emits_provenance_and_staged_checks(self):
