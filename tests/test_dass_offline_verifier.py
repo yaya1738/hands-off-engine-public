@@ -441,6 +441,7 @@ class OfflineVerifierTests(unittest.TestCase):
         self.assertEqual(failed_stage("row_4_chain_mismatch"), "row_and_chain_integrity")
         self.assertEqual(failed_stage("first_sequence_binding_failed"), "row_and_chain_integrity")
         self.assertEqual(failed_stage("evidence_stale_or_future"), "temporal_qualification")
+        self.assertEqual(failed_stage("row_1_accepted_at_proximity_failed"), "temporal_qualification")
         self.assertEqual(failed_stage("witness_key_id_missing"), "trust_and_policy")
 
 
