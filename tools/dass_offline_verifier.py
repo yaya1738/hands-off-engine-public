@@ -352,7 +352,6 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(metadata.get("last_sequence") == len(rows), "last_sequence_invalid")
     require(metadata.get("first_sequence") == policy.get("first_sequence", 1), "first_sequence_policy_mismatch")
 
-    snapshot_at = parse_timestamp(metadata.get("snapshot_at"), "metadata_snapshot", allow_fraction=True, allow_offset=True)
     previous = "0" * 64
     receipt_times: list[datetime] = []
     accepted_times: list[datetime] = []
