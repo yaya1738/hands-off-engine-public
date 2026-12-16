@@ -98,6 +98,19 @@ class ScopeAuditTests(unittest.TestCase):
             self.assertEqual(result["missing_required_paths"], ["service.yml"])
             self.assertEqual(result["status"], "fail")
 
+    def test_required_path_symlink_cannot_escape_audited_root(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
+            root = Path(tmp)
+            external = Path(outside) / "required.yml"
+            external.write_text("external\n", encoding="utf-8")
+            (root / "service.py").write_text("pass\n", encoding="utf-8")
+            (root / "required.yml").symlink_to(external)
+            scope = sample_scope(required_paths=["service.py", "required.yml"])
+            result = measure(root, scope, ["service.py", "required.yml"])
+            self.assertEqual(result["missing_required_paths"], ["required.yml"])
+            self.assertEqual(result["status"], "fail")
+            self.assertNotIn(str(outside), repr(result))
+
     def test_clean_complete_surface_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
