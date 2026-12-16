@@ -41,7 +41,7 @@ Each row includes: `id`, `runtime_id`, `sequence`, `sample_id`, `sample_sha256`,
 
 The producer-signed payload binds exactly `protocol`, `runtime_id`, `sequence`, `guard_generation`, `run_id`, `source_revision`, `sample_id`, `previous_sample_sha256`, `producer_timestamp`, `observation_id`, `policy_id`, `schedule_anchor`, and `anchor_id`. It does not contain `producer_key_id`.
 
-The witness-signed receipt binds exactly `accepted`, `sequence`, `sample_sha256`, `sample_id`, `runtime_id`, `witness_record_id`, `observation_id`, `policy_id`, `schedule_anchor`, and `witness_timestamp`. The witness record ID must equal the row's `id`. The receipt does not contain `anchor_id`, a separate `run_id`, or `witness_key_id`; anchor binding is carried by the signed payload and row-level bindings. Do not synthesize fields. The row-level `accepted_at` is a database timestamp and must be timezone-aware and within 120 seconds of the signed `witness_timestamp` (the current private verifier's acceptance rule).
+The witness-signed receipt binds exactly `accepted`, `sequence`, `sample_sha256`, `sample_id`, `runtime_id`, `witness_record_id`, `observation_id`, `policy_id`, `schedule_anchor`, `anchor_id`, and `witness_timestamp`. The witness record ID must equal the row's `id`. The receipt includes `anchor_id` and it must match the row and anchor. It does not contain a separate `run_id` or `witness_key_id`; do not synthesize either field. Do not synthesize fields. The row-level `accepted_at` is a database timestamp and must be timezone-aware and within 120 seconds of the signed `witness_timestamp` (the current private verifier's acceptance rule).
 
 ## Required independent verification
 
