@@ -521,5 +521,71 @@ class OfflineVerifierTests(unittest.TestCase):
             self.assertRegex(report["verifier_source_sha256"], r"^[0-9a-f]{64}$")
             self.assertFalse(report["authorizes_execution"])
 
+    def test_witness_key_is_shared_by_anchor_and_receipts(self):
+        trust = copy.deepcopy(self.trust)
+        trust["keys"]["witness"] = public_b64(Ed25519PrivateKey.generate())
+        with self.assertRaises(VerificationError):
+            verify(self.bundle, trust)
+
+    def test_row_id_must_match_signed_receipt_record_id(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["rows"][0]["id"] = "substituted-record"
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "row_1_witness_record_id_mismatch"
+        ):
+            verify(bundle, self.trust)
+
+    def test_database_acceptance_time_must_be_near_witness_time(self):
+        bundle = copy.deepcopy(self.bundle)
+        accepted = parse_timestamp(
+            bundle["rows"][0]["accepted_at"], "accepted"
+        ) + timedelta(seconds=121)
+        bundle["rows"][0]["accepted_at"] = accepted.strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "row_1_accepted_at_proximity_failed"
+        ):
+            verify(bundle, self.trust)
+
+    def test_fractional_witness_timestamp_is_accepted_and_signed(self):
+        bundle = copy.deepcopy(self.bundle)
+        row = bundle["rows"][0]
+        fractional = row["receipt"]["witness_timestamp"][:-1] + ".500000Z"
+        row["receipt"]["witness_timestamp"] = fractional
+        row["witness_signature"] = signed(
+            self.witness_key, RECEIPT_DOMAIN, row["receipt"]
+        )
+        row["accepted_at"] = fractional
+        bundle["metadata"]["first_witness_timestamp"] = fractional
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        result = verify(bundle, self.trust)
+        self.assertEqual(result["status"], "PASS")
+
+    def test_metadata_rejects_fabricated_producer_key_id(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["producer_key_id"] = "not-in-export-contract"
+        with self.assertRaisesRegex(
+            VerificationError, "metadata_field_set_invalid"
+        ):
+            verify(bundle, self.trust)
+
 if __name__ == "__main__":
     unittest.main()
