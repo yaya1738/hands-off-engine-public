@@ -215,7 +215,7 @@ def failed_stage(code: str) -> str:
         "export_key_id_mismatch", "witness_key_id_mismatch",
     ):
         return "cryptographic_bindings"
-    if ("schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_"))):
+    if code.endswith("_accepted_at_proximity_failed") or "schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_")):
         return "temporal_qualification"
     if code.startswith("row_") or code in (
         "sample_count_mismatch", "first_sequence_invalid", "last_sequence_invalid",
