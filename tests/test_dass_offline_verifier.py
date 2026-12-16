@@ -166,6 +166,32 @@ class OfflineVerifierTests(unittest.TestCase):
         self.assertFalse(result["authorizes_execution"])
         self.assertEqual(result["sample_count"], 15)
 
+    def test_guard_generation_must_be_a_nonnegative_integer_in_anchor_and_payload(self):
+        bundle = copy.deepcopy(self.bundle)
+        anchor = bundle["metadata"]["anchor_envelope"]
+        anchor["guard_generation"] = True
+        bundle["metadata"]["anchor_signature"] = signed(
+            self.witness_key, ANCHOR_DOMAIN, anchor
+        )
+        bundle["metadata"]["anchor_sha256"] = hashlib.sha256(
+            canonical_json(anchor)
+        ).hexdigest()
+        for row in bundle["rows"]:
+            row["payload"]["guard_generation"] = True
+            row["producer_signature"] = signed(
+                self.producer_key, PRODUCER_DOMAIN, row["payload"]
+            )
+        bundle["metadata"]["rows_sha256"] = hashlib.sha256(
+            canonical_json(bundle["rows"])
+        ).hexdigest()
+        bundle["signature"] = signed(
+            self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+        )
+        with self.assertRaisesRegex(
+            VerificationError, "anchor_guard_generation_invalid"
+        ):
+            verify(bundle, self.trust)
+
     def test_mutated_payload_is_rejected(self):
         bundle = copy.deepcopy(self.bundle)
         bundle["rows"][3]["payload"]["guard_generation"] = 8
