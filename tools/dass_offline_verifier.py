@@ -323,6 +323,8 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         ANCHOR_DOMAIN + canonical_json(anchor), "anchor"
     )
     require(anchor.get("protocol") == ANCHOR_PROTOCOL, "anchor_protocol_mismatch")
+    require_integer(anchor.get("guard_generation"), "anchor_guard_generation_invalid")
+    require(anchor.get("guard_generation") >= 0, "anchor_guard_generation_negative")
     require(anchor.get("witness_key_id") == witness_key_id, "anchor_signing_key_id_mismatch")
 
     require(set(anchor) == {"protocol", "anchor_id", "runtime_id", "observation_id", "policy_id", "run_id", "source_revision", "guard_generation", "schedule_anchor", "interval_seconds", "max_lateness_seconds", "witness_created_at", "witness_key_id"}, "anchor_field_set_invalid")
@@ -358,6 +360,8 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         require(set(receipt) == {"accepted", "sequence", "sample_sha256", "sample_id", "runtime_id", "witness_record_id", "observation_id", "policy_id", "schedule_anchor", "anchor_id", "witness_timestamp"}, f"row_{index}_receipt_field_set_invalid")
         require_integer(row.get("sequence"), f"row_{index}_sequence_invalid")
         require_integer(payload.get("sequence"), f"row_{index}_payload_sequence_invalid")
+        require_integer(payload.get("guard_generation"), f"row_{index}_payload_guard_generation_invalid")
+        require(payload.get("guard_generation") >= 0, f"row_{index}_payload_guard_generation_negative")
         require(row.get("sequence") == index and payload.get("sequence") == index, f"row_{index}_sequence_invalid")
         for field in ("runtime_id", "anchor_id", "observation_id", "policy_id", "schedule_anchor"):
             require(row.get(field) == metadata.get(field), f"row_{index}_{field}_mismatch")
