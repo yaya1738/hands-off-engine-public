@@ -616,6 +616,25 @@ class OfflineVerifierTests(unittest.TestCase):
             self.assertNotIn("Traceback", report_text)
             self.assertFalse(report["authorizes_execution"])
 
+    def test_cli_accepts_serialized_signed_bundle_bytes_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle_path = Path(directory) / "bundle.json"
+            trust_path = Path(directory) / "trust.json"
+            serialized_bundle = canonical_json(self.bundle)
+            bundle_path.write_bytes(serialized_bundle)
+            trust_path.write_bytes(canonical_json(self.trust))
+            output = io.StringIO()
+            argv = ["dass_offline_verifier", "--bundle", str(bundle_path),
+                    "--trust", str(trust_path)]
+            with patch.object(sys, "argv", argv), redirect_stdout(output):
+                exit_code = verifier_main()
+            report = json.loads(output.getvalue())
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(report["status"], "PASS")
+            self.assertEqual(report["evidence_sha256"],
+                             hashlib.sha256(serialized_bundle).hexdigest())
+            self.assertFalse(report["authorizes_execution"])
+
     def test_cli_failure_emits_provenance_and_staged_checks(self):
         with tempfile.TemporaryDirectory() as directory:
             bundle_path = Path(directory) / "bundle.json"
