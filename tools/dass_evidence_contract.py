@@ -42,8 +42,8 @@ def validate_summary(value: Any) -> list[str]:
     if errors:
         return errors
 
-    if not isinstance(value["schema_version"], int) or isinstance(value["schema_version"], bool) or value["schema_version"] != 1:
-        errors.append("schema_version must be integer 1")
+    if not isinstance(value["schema_version"], int) or isinstance(value["schema_version"], bool) or value["schema_version"] != 2:
+        errors.append("schema_version must be integer 2")
     if value["evidence_type"] != "dass_measurement_summary":
         errors.append("unsupported evidence_type")
     if not isinstance(value["measurement_status"], str) or value["measurement_status"] not in {"pass", "fail"}:
