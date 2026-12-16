@@ -215,7 +215,7 @@ def failed_stage(code: str) -> str:
         "export_key_id_mismatch", "witness_key_id_mismatch",
     ):
         return "cryptographic_bindings"
-    if code.endswith("_accepted_at_proximity_failed") or "schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_")):
+    if code.endswith("_accepted_at_proximity_failed") or "schedule_lateness" in code or code.startswith(("schedule_", "witness_gap_", "minimum_", "evidence_", "anchor_witness_created_at_", "metadata_snapshot_", "anchor_created_", "snapshot_")):
         return "temporal_qualification"
     if code.startswith("row_") or code in (
         "sample_count_mismatch", "first_sequence_invalid", "last_sequence_invalid",
@@ -333,6 +333,8 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(anchor.get("witness_key_id") == witness_key_id, "anchor_signing_key_id_mismatch")
 
     require(set(anchor) == {"protocol", "anchor_id", "runtime_id", "observation_id", "policy_id", "run_id", "source_revision", "guard_generation", "schedule_anchor", "interval_seconds", "max_lateness_seconds", "witness_created_at", "witness_key_id"}, "anchor_field_set_invalid")
+    anchor_created_at = parse_timestamp(anchor.get("witness_created_at"), "anchor_witness_created_at")
+    snapshot_at = parse_timestamp(metadata.get("snapshot_at"), "metadata_snapshot")
     binding_fields = ("anchor_id", "runtime_id", "observation_id", "policy_id", "schedule_anchor")
     for field in binding_fields:
         require(metadata.get(field) == anchor.get(field), f"metadata_anchor_{field}_mismatch")
@@ -430,6 +432,9 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     require(len(rows) >= policy["minimum_samples"], "minimum_sample_count_not_met")
     require(elapsed >= policy["minimum_elapsed_seconds"], "minimum_elapsed_duration_not_met")
     now = datetime.now(timezone.utc)
+    require(anchor_created_at <= receipt_times[0], "anchor_created_after_first_receipt")
+    require(snapshot_at >= receipt_times[-1], "snapshot_before_last_witness")
+    require(snapshot_at <= now + timedelta(seconds=120), "snapshot_timestamp_in_future")
     freshness = policy["maximum_evidence_age_seconds"]
     require(0 <= (now - receipt_times[-1]).total_seconds() <= freshness, "evidence_stale_or_future")
     require(metadata.get("first_sequence") == rows[0].get("sequence"), "first_sequence_binding_failed")
