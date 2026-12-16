@@ -424,7 +424,6 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
         receipt_times.append(witnessed_at)
         previous = sample_digest
 
-    require(snapshot_at >= accepted_times[-1], "snapshot_before_last_accepted_at")
     require(metadata.get("head_sample_sha256") == previous, "head_digest_mismatch")
     require(metadata.get("first_witness_timestamp") == rows[0]["receipt"].get("witness_timestamp"), "first_witness_timestamp_mismatch")
     require(metadata.get("last_witness_timestamp") == rows[-1]["receipt"].get("witness_timestamp"), "last_witness_timestamp_mismatch")
@@ -437,6 +436,7 @@ def verify(bundle: Any, trust: Any) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     require(anchor_created_at < receipt_times[0], "anchor_created_after_first_receipt")
     require(snapshot_at >= receipt_times[-1], "snapshot_before_last_witness")
+    require(snapshot_at >= accepted_times[-1], "snapshot_before_last_accepted_at")
     freshness = policy["maximum_evidence_age_seconds"]
     require(-120 <= (now - snapshot_at).total_seconds() <= freshness, "snapshot_stale_or_future")
     require(0 <= (now - receipt_times[-1]).total_seconds() <= freshness, "evidence_stale_or_future")
