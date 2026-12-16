@@ -269,6 +269,26 @@ class OfflineVerifierTests(unittest.TestCase):
         ):
             verify(bundle, self.trust)
 
+    def test_anchor_run_id_must_be_canonical_positive_decimal_string(self):
+        for invalid_run_id in (0, "0", "01", "1.0", True):
+            with self.subTest(run_id=invalid_run_id):
+                bundle = copy.deepcopy(self.bundle)
+                anchor = bundle["metadata"]["anchor_envelope"]
+                anchor["run_id"] = invalid_run_id
+                bundle["metadata"]["anchor_signature"] = signed(
+                    self.witness_key, ANCHOR_DOMAIN, anchor
+                )
+                bundle["metadata"]["anchor_sha256"] = hashlib.sha256(
+                    canonical_json(anchor)
+                ).hexdigest()
+                bundle["signature"] = signed(
+                    self.export_key, EXPORT_DOMAIN, bundle["metadata"]
+                )
+                with self.assertRaisesRegex(
+                    VerificationError, "anchor_run_id_invalid"
+                ):
+                    verify(bundle, self.trust)
+
     def test_mutated_payload_is_rejected(self):
         bundle = copy.deepcopy(self.bundle)
         bundle["rows"][3]["payload"]["guard_generation"] = 8
