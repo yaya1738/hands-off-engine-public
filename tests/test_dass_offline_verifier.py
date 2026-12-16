@@ -209,12 +209,14 @@ class OfflineVerifierTests(unittest.TestCase):
 
     def test_snapshot_must_be_within_pinned_evidence_freshness(self):
         bundle = copy.deepcopy(self.bundle)
-        bundle["metadata"]["snapshot_at"] = (
-            datetime.now(timezone.utc) - timedelta(seconds=7200)
-        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        trust = copy.deepcopy(self.trust)
+        # Keep snapshot chronology valid while making the signed evidence stale:
+        # the final receipt is already at least five seconds old in this fixture.
+        trust["policy"]["maximum_evidence_age_seconds"] = 1
+        bundle["metadata"]["snapshot_at"] = bundle["metadata"]["last_witness_timestamp"]
         bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
         with self.assertRaisesRegex(VerificationError, "snapshot_stale_or_future"):
-            verify(bundle, self.trust)
+            verify(bundle, trust)
 
     def test_valid_synthetic_bundle_passes_without_authority(self):
         result = verify(self.bundle, self.trust)
