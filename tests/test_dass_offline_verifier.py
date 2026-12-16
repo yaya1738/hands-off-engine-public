@@ -204,7 +204,16 @@ class OfflineVerifierTests(unittest.TestCase):
             datetime.now(timezone.utc) + timedelta(minutes=5)
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
         bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
-        with self.assertRaisesRegex(VerificationError, "snapshot_timestamp_in_future"):
+        with self.assertRaisesRegex(VerificationError, "snapshot_stale_or_future"):
+            verify(bundle, self.trust)
+
+    def test_snapshot_must_be_within_pinned_evidence_freshness(self):
+        bundle = copy.deepcopy(self.bundle)
+        bundle["metadata"]["snapshot_at"] = (
+            datetime.now(timezone.utc) - timedelta(seconds=7200)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bundle["signature"] = signed(self.export_key, EXPORT_DOMAIN, bundle["metadata"])
+        with self.assertRaisesRegex(VerificationError, "snapshot_stale_or_future"):
             verify(bundle, self.trust)
 
     def test_valid_synthetic_bundle_passes_without_authority(self):
