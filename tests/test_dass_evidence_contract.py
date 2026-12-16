@@ -5,7 +5,7 @@ from tools.dass_evidence_contract import validate_summary
 
 def passing_summary():
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "evidence_type": "dass_measurement_summary",
         "observed_at": "2026-12-14T18:00:00+00:00",
         "measurement_status": "pass",
@@ -52,6 +52,15 @@ class EvidenceContractTests(unittest.TestCase):
         value = passing_summary()
         value["counts"]["quarantined_imports"] = 1
         self.assertTrue(any("contradicts aggregate counts" in e for e in validate_summary(value)))
+
+    def test_zero_denominator_coverage_is_zero(self):
+        value = passing_summary()
+        value["measurement_status"] = "fail"
+        value["counts"]["runtime_files"] = 0
+        value["gates"]["non_empty_runtime_surface"] = False
+        value["gates"]["target_coverage_met"] = False
+        value["coverage_percent"] = 0.0
+        self.assertEqual(validate_summary(value), [])
 
     def test_failed_summary_coverage_must_match_aggregate_counts(self):
         value = passing_summary()
