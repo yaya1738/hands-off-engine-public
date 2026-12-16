@@ -7,6 +7,7 @@ on:
       - "tests/test_dass_offline_verifier.py"
       - "tests/dass_golden_vectors.json"
       - "tests/verify_dass_golden_vectors.mjs"
+      - "docs/DASS_V2_SIGNED_EXPORT_WIRE_CONTRACT.md"
       - ".github/workflows/dass-offline-verifier.yml"
   push:
     branches:
